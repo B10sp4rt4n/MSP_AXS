@@ -128,6 +128,7 @@ class ProviderContract(Base_CORE):
 class Casa(Base_CORE):
     """Unidad habitacional dentro de un condominio (casa, depto, local)."""
     __tablename__ = "casas"
+    __table_args__ = (Index("uq_casas_tenant_casa", "condominio_id", "casa_id", unique=True),)
 
     id = Column(Integer, primary_key=True, index=True)
     casa_id = Column(String, unique=True, index=True)
@@ -194,6 +195,7 @@ class UserTenantScope(Base_CORE):
       3. El sistema NO infiere alcance, lo VALIDA
     """
     __tablename__ = "user_tenant_scope"
+    __table_args__ = (Index("uq_scope_tenant_id", "tenant_id", "id", unique=True),)
     
     id = Column(Integer, primary_key=True, index=True)
     
