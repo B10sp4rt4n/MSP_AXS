@@ -80,6 +80,25 @@ def enable_storage_limits(db):
     _set_postgres_tenant(db, 'a')
 
 
+@pytest.mark.parametrize('audit_available,status', [(True, 401), (False, 503)])
+def test_early_session_denial_is_private(monkeypatch, audit_available, status):
+    from backend.core.aup_runtime_blocks import AUPSessionGuard
+    async def conserve(self, request, reason):
+        return audit_available
+    monkeypatch.setattr(AUPSessionGuard, '_conservar_rechazo', conserve)
+    app = FastAPI()
+    @app.get('/servicios/contextos')
+    def unreachable():
+        pytest.fail('Missing session must be denied before the route')
+    app.add_middleware(AUPSessionGuard)
+    app.add_middleware(ServicesUploadLimit)
+    with TestClient(app) as client:
+        response = client.get('/servicios/contextos')
+    assert response.status_code == status
+    assert response.headers['cache-control'] == 'private, no-store'
+    assert response.headers['x-content-type-options'] == 'nosniff'
+
+
 @pytest.fixture
 def receipts(db_core_session, db_gov_session, monkeypatch):
     db_core_session.execute(text('PRAGMA foreign_keys=ON'))

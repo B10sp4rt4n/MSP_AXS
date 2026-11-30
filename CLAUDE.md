@@ -413,3 +413,4 @@ Formato: `fecha — decisión — motivo`.
   sustituye la aceptación integrada del sandbox con Clerk y Blob privados reales.
 
 - Servicios S2 sandbox (30-nov-2026): ensayar en servicios Railway dedicados axs-services-backend/frontend y rama Neon axs-services-s2-20261130, separados del sandbox ARCO. El guard frontend check-services-development.cjs exige API exacta, claves Clerk test y bandera explícita. No cambia el guard del sandbox previo.
+- Servicios S2: ServicesUploadLimit fuerza no-store/nosniff en el límite ASGI exterior, también para rechazos tempranos de sesión/recuperación. Ensayo desplegado detectó cabecera ausente en AUPSessionGuard; regresión con guard real verifica 401 y fallo de auditoría 503.
