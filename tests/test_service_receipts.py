@@ -61,7 +61,7 @@ def application(db, gov):
 
 def enable_controls(gov, now):
     for tenant in ('a', 'b'):
-        for action in ('service.create', 'relationship.validate'):
+        for action in ('service.create', 'relationship.validate', 'document.cleanup'):
             gov.add(Policy(policy_id=f'{tenant}:{action}', nombre='Synthetic service command',
                 ambito=PolicyScope.TENANT, target_tenant_id=tenant, accion_objetivo=action,
                 limites={'services_enabled': True, 'version': 1}, estado=GovStatus.ACTIVO,
@@ -402,3 +402,10 @@ def test_hash_warning_is_limited_to_the_authorized_account(receipts):
     other = send(receipts,url=path(account='bob_private',relationship='rel_bob'),user='bob')
     assert other.status_code == 200
     assert other.json()['duplicate_in_account'] is False
+
+
+def test_relationship_validator_cannot_clean_without_cleanup_policy(receipts):
+    receipts.gov.get(Policy,'a:document.cleanup').estado=GovStatus.REVOCADO
+    receipts.gov.commit()
+    url=f'/servicios/a/mantenimiento/cargas-huerfanas?admin_scope_id={receipts.scopes["admin"]}'
+    assert receipts.client.post(url,headers=headers('admin','ADMIN_CONDOMINIO')).status_code==403

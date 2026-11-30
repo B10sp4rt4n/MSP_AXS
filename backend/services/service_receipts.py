@@ -71,17 +71,21 @@ def require_policy(gov, ctx, action):
     return result
 
 
-def validator_authority(db, gov, actor_id, ctx):
+def governed_administrator(db, gov, actor_id, ctx, action):
     base_context(db, gov, actor_id, ctx)
     if ctx.admin_scope_id is None:
         denied()
-    versions = require_policy(gov, ctx, 'relationship.validate')
+    versions = require_policy(gov, ctx, action)
     authority = gov.query(Authority).populate_existing().filter_by(
         identity_id=actor_id, tipo=AuthorityType.FIRST_TIER, tenant_id=ctx.tenant_id,
         estado=GovStatus.ACTIVO, revoked_at=None).first()
     if not authority:
         denied()
     return versions
+
+
+def validator_authority(db, gov, actor_id, ctx):
+    return governed_administrator(db, gov, actor_id, ctx, 'relationship.validate')
 
 
 def check_account(db, gov, actor_id, ctx, account_id, action):
@@ -449,14 +453,14 @@ def cleanup_uploads(db, gov, actor_id, ctx, actor_audit, *, limit=25):
     Only unattached intents older than one hour can be claimed. Crashed cleanup
     resumes cleanup_pending. Attached versions are never selected or deleted.
     """
-    versions = validator_authority(db, gov, actor_id, ctx)
+    versions = governed_administrator(db, gov, actor_id, ctx, 'document.cleanup')
     ids = [r[0] for r in db.query(ServiceUpload.operation_id).filter(
         ServiceUpload.condominio_id == ctx.tenant_id,
         ServiceUpload.state.in_(['staged', 'cleanup_pending']),
         ServiceUpload.created_at < now()-timedelta(hours=1)).limit(limit).all()]
     cleaned = 0
     for identity in ids:
-        validator_authority(db, gov, actor_id, ctx)
+        governed_administrator(db, gov, actor_id, ctx, 'document.cleanup')
         row = db.query(ServiceUpload).filter_by(condominio_id=ctx.tenant_id, operation_id=identity).with_for_update().one()
         if row.state not in {'staged', 'cleanup_pending'} or db.query(ServiceDocumentVersion).filter_by(version_id=identity).first():
             db.rollback()
@@ -470,7 +474,7 @@ def cleanup_uploads(db, gov, actor_id, ctx, actor_audit, *, limit=25):
             PrivateServiceStore().delete(key)
         except Exception:
             continue  # durable claim remains for the next explicit attempt
-        validator_authority(db, gov, actor_id, ctx)
+        governed_administrator(db, gov, actor_id, ctx, 'document.cleanup')
         row = db.query(ServiceUpload).filter_by(condominio_id=ctx.tenant_id, operation_id=identity).with_for_update().one()
         row.state = 'deleted'
         audit(db, actor_audit, ctx, identity, 'document.cleanup.complete', versions=versions)

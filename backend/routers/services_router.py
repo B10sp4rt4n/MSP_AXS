@@ -1,4 +1,6 @@
 """Services S2: authenticated metadata and private, audited file delivery."""
+import logging
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.routing import APIRoute
 from fastapi.exceptions import RequestValidationError
@@ -29,9 +31,11 @@ class PrivateRoute(APIRoute):
                 raise HTTPException(422, 'Revisa los datos de la solicitud', headers=service.CACHE)
             except IntegrityError:
                 raise HTTPException(409, 'Los datos cambiaron; actualiza la consulta y vuelve a intentar', headers=service.CACHE)
-            except SQLAlchemyError:
+            except SQLAlchemyError as exc:
+                logging.getLogger('axs.services').warning('Services database failure (%s)', type(exc).__name__)
                 service.unavailable()
-            except Exception:
+            except Exception as exc:
+                logging.getLogger('axs.services').warning('Services operation failure (%s)', type(exc).__name__)
                 service.unavailable()
         return wrapped
 

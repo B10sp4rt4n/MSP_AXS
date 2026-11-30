@@ -24,9 +24,11 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
  const postcss=require('postcss'),tailwind=require('@tailwindcss/postcss');
  const css=await postcss([tailwind()]).process(fs.readFileSync('src/app/globals.css','utf8'),{from:path.resolve('src/app/globals.css')});
  const browser=await chromium.launch({headless:true});
+ let page; const errors=[],responses=[];
  try{
-  const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true});
-  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true});
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('response',r=>{if(r.url().includes('/servicios/'))responses.push({path:new URL(r.url()).pathname,status:r.status()})});
   await page.goto(`${base}/__services_fixture_ui`);
   await page.addStyleTag({content:css.css});
   await page.evaluate(token=>{window.fixtureSession={id:'synthetic-alice',token}},process.env.AXS_SERVICES_BROWSER_ALICE_TOKEN);
@@ -94,5 +96,10 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
   assert.equal(await page.getByRole('button',{name:'Descargar versión 2',exact:true}).count(),0);
   assert.deepEqual(errors,[]);
   console.log('PASS services browser → real HTTP → PostgreSQL: receipt upload/download, two preserved versions, tenant/session isolation, governed relationship form, revocation; no browser errors. Clerk and private object storage are synthetic.');
+ }catch(error){
+  console.error('Synthetic browser errors:',JSON.stringify(errors));
+  console.error('Synthetic API responses:',JSON.stringify(responses));
+  if(page)console.error('Synthetic page state:',await page.locator('body').innerText());
+  throw error;
  }finally{await browser.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});

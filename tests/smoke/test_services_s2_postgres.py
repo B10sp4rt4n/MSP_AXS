@@ -15,7 +15,7 @@ from backend.core.tenant.context import _set_postgres_tenant
 from backend.db.core import Base_CORE, EventOutbox, UserTenantScope, ScopeStatus
 from backend.db.core.service_models import HousingRelationship
 from backend.db.core.service_document_models import ServiceBill, ServiceDocumentVersion, ServiceUpload
-from backend.db.gov import get_gov_db
+from backend.db.gov import Base_GOV, get_gov_db
 from backend.db.core import get_core_db
 from backend.services.services_schema import TABLES, check_schema
 from backend.services import service_receipts as service
@@ -35,10 +35,18 @@ def pg_receipts(db_gov_engine, monkeypatch):
     schema='axs_receipts_'+uuid.uuid4().hex[:16]
     owner=create_engine(owner_url,connect_args={'options':f'-csearch_path={schema}'})
     runtime=create_engine(runtime_url,connect_args={'options':f'-csearch_path={schema}'})
-    gov=Session(db_gov_engine)
+    gov_schema=schema+'_gov'
+    gov_owner=create_engine(owner_url,connect_args={'options':f'-csearch_path={gov_schema}'})
+    gov_runtime=create_engine(runtime_url,connect_args={'options':f'-csearch_path={gov_schema}'})
+    gov=Session(gov_owner)
     try:
         with owner.begin() as conn:
             conn.execute(text(f'CREATE SCHEMA {schema}'))
+            conn.execute(text(f'CREATE SCHEMA {gov_schema}'))
+        Base_GOV.metadata.create_all(gov_owner)
+        with gov_owner.begin() as conn:
+            conn.execute(text(f'GRANT USAGE ON SCHEMA {gov_schema} TO axs_core_app'))
+            conn.execute(text(f'GRANT SELECT ON ALL TABLES IN SCHEMA {gov_schema} TO axs_core_app'))
         Base_CORE.metadata.create_all(owner,tables=[t for t in Base_CORE.metadata.sorted_tables if t.name not in TABLES])
         root=Path(__file__).parents[2]
         with owner.connect().execution_options(isolation_level='AUTOCOMMIT') as conn:
@@ -80,6 +88,15 @@ def pg_receipts(db_gov_engine, monkeypatch):
                 return Store.assets[key]
             def delete(self,key):
                 Store.assets.pop(key,None)
+        original_unavailable = service.unavailable
+        def diagnostic_unavailable():
+            import sys, traceback
+            kind, error, tb = sys.exc_info()
+            if error is not None:
+                print('S2 synthetic dependency failure:', type(error).__name__, str(error))
+                print(''.join(traceback.format_tb(tb)))
+            return original_unavailable()
+        monkeypatch.setattr(service,'unavailable',diagnostic_unavailable)
         monkeypatch.setattr(service,'PrivateServiceStore',Store)
         with Session(runtime) as example:
             app=application(example,gov)
@@ -87,7 +104,7 @@ def pg_receipts(db_gov_engine, monkeypatch):
             with Session(runtime) as db:
                 yield db
         def government():
-            with Session(db_gov_engine) as db:
+            with Session(gov_runtime) as db:
                 yield db
         app.dependency_overrides[get_core_db]=core
         app.dependency_overrides[get_gov_db]=government
@@ -97,8 +114,11 @@ def pg_receipts(db_gov_engine, monkeypatch):
     finally:
         gov.close()
         runtime.dispose()
+        gov_runtime.dispose()
+        gov_owner.dispose()
         with owner.begin() as conn:
             conn.execute(text(f'DROP SCHEMA IF EXISTS {schema} CASCADE'))
+            conn.execute(text(f'DROP SCHEMA IF EXISTS {gov_schema} CASCADE'))
         owner.dispose()
 
 

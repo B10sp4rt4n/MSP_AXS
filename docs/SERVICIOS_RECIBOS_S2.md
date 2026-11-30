@@ -85,7 +85,8 @@ hereda el borrado periódico de identificaciones.
    gobierno controlada; el runtime sólo consulta esos límites. No hay valores
    productivos creados por esta entrega.
 3. Configurar las políticas TENANT versionadas de S1, más `service.create` y,
-   sólo para validadores, `relationship.validate`. Mantener las relaciones y
+   sólo para validadores, `relationship.validate`. El mantenimiento de cargas
+   exige su política propia `document.cleanup`. Mantener las relaciones y
    la autoridad explícita correspondientes.
 4. Confirmar un almacén Vercel Blob privado con `BLOB_READ_WRITE_TOKEN` en el
    backend. Se usa el namespace separado `axs-servicios`, sin reutilizar las

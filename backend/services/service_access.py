@@ -4,6 +4,7 @@ The caller must authenticate actor_id via AUP_SESSION. A UI perspective is an
 untrusted selector: scope, relationship, object and GOV are reread in CORE/GOV
 on every decision. Do not cache decisions or use them as download tokens.
 """
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
@@ -174,5 +175,6 @@ def decide_service_access(db, gov, *, actor_id, tenant_id, account_id, action, p
                 return ServiceDecision(True, "EXPLICIT_GRANT", tuple(sorted(set(versions + share_versions))),
                                        relationship_id, grant.grant_id)
         return deny("OBJECT_PERMISSION_REQUIRED")
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
+        logging.getLogger("axs.services").warning("Services authorization dependency failure (%s)", type(exc).__name__)
         return deny("DEPENDENCY_UNAVAILABLE")
