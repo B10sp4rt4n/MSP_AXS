@@ -86,6 +86,29 @@ async function run() {
   const history = await (await req(ACTOR, 'GET', versionsPath + query(own), 200)).json() as any[];
   check(history.length === 2 && history.some(v => v.version === 1) && history.some(v => v.version === 2), 'two preserved versions');
   await req(ADMIN, 'GET', `/servicios/${TENANT}/catalogo-vinculos` + query(common), 200);
+  const commonAccount = '6080d69b-c574-4003-9fa2-faeebf6e0796';
+  await req(ADMIN, 'POST', base + query(common), 200,
+    { account_id: commonAccount, alias: 'Agua común · Ejemplo ficticio' });
+  await req(ADMIN, 'POST', `${base}/${commonAccount}/recibos` + query(common), 200,
+    upload({ ...metadata, bill_id: '36caf427-1c9f-4ec0-938e-47a3e23f21b2',
+      operation_id: '6bbd69e9-03ae-425c-9e10-bb37d99d5e24' }));
+  const relation = '19753ec9-7ca5-436a-891c-bc8c37e03c50';
+  await req(ADMIN, 'POST', `/servicios/${TENANT}/relaciones` + query(common), 200,
+    { relationship_id: relation, usuario_id: ACTOR, casa_id: 'axs_services_home_a', kind: 'autorizado',
+      source_ref: 'Ensayo sintético de revocación S2', valid_from: '2026-11-30T00:00:00Z' });
+  const temporary = { ...own, relationship_id: relation };
+  const revokedAccount = '672d2bf2-b67c-4f53-8eeb-2c42a8b5ede3';
+  await req(ACTOR, 'POST', base + query(temporary), 200,
+    { account_id: revokedAccount, alias: 'Ensayo de revocación · Ficticio' });
+  const revokedBill = 'b0d4d723-d8c2-4adf-85fd-7287d58f02a8';
+  const revokedVersion = 'd2fe674b-8718-4fe9-b6f6-6ba249c8ebd0';
+  const revokedPath = `${base}/${revokedAccount}/recibos/${revokedBill}/versiones/${revokedVersion}/archivo`;
+  await req(ACTOR, 'POST', `${base}/${revokedAccount}/recibos` + query(temporary), 200,
+    upload({ ...metadata, bill_id: revokedBill, operation_id: revokedVersion }));
+  await req(ACTOR, 'GET', revokedPath + query(temporary), 200);
+  await req(ADMIN, 'POST', `/servicios/${TENANT}/relaciones/${relation}/revocar` + query(common), 200,
+    { expected_version: 1 });
+  await req(ACTOR, 'GET', revokedPath + query(temporary), 404);
   console.log('SERVICES_SMOKE_RESULT ' + JSON.stringify({ status: 'PASS', checks, provider: 'private Blob', tenant: TENANT }));
 }
 run().catch(() => { console.error('SERVICES_SMOKE_RESULT FAIL; inspect bounded check labels'); process.exitCode = 1; });
