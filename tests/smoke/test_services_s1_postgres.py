@@ -41,8 +41,10 @@ def pg_services(db_gov_session):
         migration = (Path(__file__).parents[2] / "migrations/20261130_services_s1.sql").read_text()
         migration = migration.replace("public.", f"{schema}.")
         with owner.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
-            conn.exec_driver_sql(migration)
-            conn.exec_driver_sql(migration)  # real SQL must remain reentrant
+            # SQL has PL/pgSQL format('%I'); it is literal SQL, not DBAPI
+            # interpolation. No-parameters execution preserves those tokens.
+            conn.exec_driver_sql(migration, execution_options={"no_parameters": True})
+            conn.exec_driver_sql(migration, execution_options={"no_parameters": True})
             conn.execute(text(f'GRANT USAGE ON SCHEMA {schema} TO axs_core_app'))
             conn.execute(text(f'GRANT SELECT ON ALL TABLES IN SCHEMA {schema} TO axs_core_app'))
         with runtime.connect() as conn:
