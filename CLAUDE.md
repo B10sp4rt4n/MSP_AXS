@@ -373,3 +373,20 @@ Formato: `fecha — decisión — motivo`.
 - GET /condominios/ añade total_residentes: identidades con rol RESIDENTE asignadas al condominio, con o sin vivienda; no equivale a usuarios activos ni incorporaciones completadas.
 - Panel MSP consume ese total, sin inferir personas desde viviendas. Backend anterior sin el campo muestra —.
 - No requiere migración. Preparación independiente de PR #63/#64; no activa Alexa ni analytics.
+
+## Servicios y recibos AUP S1 — 30-nov-2026
+
+- Preparados esquema aditivo y autorización por expediente: relaciones
+  temporales con vivienda, custodia particular, concesiones por acción/propósito
+  y revalidación de scope, procedencia contractual y política TENANT versionada.
+  La jerarquía de caseta no concede lectura documental privada.
+- Modelos en `backend/db/core/service_models.py`, sin import desde el arranque
+  ni export desde `backend.db.core`: evita auto-crear tablas sin FORCE RLS.
+  Migración `migrations/20261130_services_s1.sql`, runtime SELECT solamente;
+  módulo deshabilitado por defecto. No aplicada a bases reales.
+- S1 no monta rutas ni UI, no guarda archivos ni implementa pagos o publicación.
+  Antes de APIs de escritura/lectura documental deben integrarse auditoría
+  transaccional y validación por documento/versión. Contrato y límites:
+  `docs/SERVICIOS_AUP_S1.md`.
+- Pruebas locales SQLite y gate PostgreSQL dedicados; PostgreSQL local no
+  pudo arrancar por bloqueo de sockets. No atribuir aprobación de RLS a SQLite.
