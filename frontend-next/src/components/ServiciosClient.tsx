@@ -68,7 +68,7 @@ function Workspace() {
         : contexts === null ? <p role="status">Consultando tus accesos…</p>
         : options.length === 0 ? <section className="rounded-xl border border-gray-700 p-5"><h2 className="text-lg font-medium">Sin accesos en esta vista</h2>
           <p className="mt-2 text-gray-400">Necesitas una relación vigente con la vivienda o una asignación de administración. Solicita su revisión al administrador.</p></section>
-        : <><label className="block text-sm">Actuar desde<select className={`${field} mt-2`} value={selected} onChange={e => setSelected(e.target.value)}>
+        : <><label className="block text-sm">Actuar desde<select aria-label="Actuar desde" className={`${field} mt-2`} value={selected} onChange={e => setSelected(e.target.value)}>
           {options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
           {ctx && <AccountWorkspace key={ctx.id} ctx={ctx} />}</>}
     </main>
@@ -128,7 +128,7 @@ function AccountWorkspace({ ctx }: { ctx: ServiceContext }) {
     {error ? <div role="alert" className="rounded-xl border border-red-800 p-4"><p>{error}</p><button className={`${secondary} mt-3`} onClick={() => { setError(''); setAccounts(null); setSelected(''); setAttempt(v=>v+1); }}>Actualizar expedientes</button></div>
       : accounts === null ? <p role="status">Consultando expedientes…</p>
       : accounts.length === 0 ? <p className="rounded-xl border border-dashed border-gray-700 p-6 text-gray-400">Todavía no tienes expedientes visibles en esta perspectiva.</p>
-      : <><label className="block text-sm">Expediente<select className={`${field} mt-1`} value={selected} onChange={e => setSelected(e.target.value)}>
+      : <><label className="block text-sm">Expediente<select aria-label="Expediente" className={`${field} mt-1`} value={selected} onChange={e => setSelected(e.target.value)}>
         {accounts.map(item => <option key={item.account_id} value={item.account_id}>{item.alias}</option>)}</select></label>
         {account && <Receipts key={account.account_id} account={account} ctx={ctx} />}</>}
   </div>;
@@ -215,7 +215,7 @@ function ReceiptForm({ path, query, onSaved, bill }: { path: string; query: stri
           {([['period_start','Periodo inicial'],['period_end','Periodo final'],['issued_on','Fecha de emisión'],['due_on','Fecha de vencimiento']] as const).map(([name,label]) =>
             <label key={name} className="min-w-0 text-sm">{label}<input className={`${field} mt-1 min-w-0`} type="date" name={name} required disabled={busy} /></label>)}
           <label className="text-sm">Importe del recibo<input className={`${field} mt-1`} name="amount" inputMode="decimal" type="number" min="0" step="0.01" required disabled={busy} /></label>
-          <label className="text-sm">Moneda<select className={`${field} mt-1`} name="currency" disabled={busy}><option>MXN</option><option>USD</option></select></label>
+          <label className="text-sm">Moneda<select aria-label="Moneda" className={`${field} mt-1`} name="currency" disabled={busy}><option>MXN</option><option>USD</option></select></label>
         </div>}
       <label className="block text-sm">Archivo del recibo<input className={`${field} mt-1 text-sm file:mr-3 file:rounded file:border-0 file:bg-gray-700 file:px-2 file:py-1 file:text-white`} type="file"
         accept=".pdf,.jpg,.jpeg,.png" required disabled={busy} onChange={e => { setFile(e.target.files?.[0] || null); intent.current = null; }} /></label>

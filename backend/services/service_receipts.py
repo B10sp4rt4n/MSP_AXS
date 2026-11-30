@@ -103,6 +103,7 @@ def audit(db, actor_audit, ctx, entity_id, action, *, versions=(), **metadata):
     # No document content, file names, financial fields or service references.
     encolar_evento(db, ctx.tenant_id, entity_id, {**actor_audit, 'entidad': 'servicio', 'accion': action},
         metadata={'relationship_id': ctx.relationship_id, 'admin_scope_id': ctx.admin_scope_id,
+                  'purpose_hash': hashlib.sha256(ctx.purpose.encode()).hexdigest(),
                   'policy_versions': list(versions), **metadata})
 
 
@@ -327,7 +328,8 @@ def save_document(db, gov, actor_id, ctx, account_id, bill_id, body, upload, act
     data, mime, digest = normalize_document(upload)
     command = body.model_dump(mode='json')
     fingerprint = hashlib.sha256(json.dumps({'command': command, 'account_id': account_id, 'bill_id': bill_id,
-        'new_bill': new_bill, 'sha256': digest, 'mime': mime}, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        'new_bill': new_bill, 'sha256': digest, 'mime': mime,
+        'context': {'relationship': ctx.relationship_id, 'admin_scope': ctx.admin_scope_id, 'purpose': ctx.purpose}}, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     operation_id = str(body.operation_id)
     # One stable intent exists before any provider I/O. It is also the retry key.
     lock_account(db, ctx, account_id)
@@ -361,7 +363,7 @@ def save_document(db, gov, actor_id, ctx, account_id, bill_id, body, upload, act
             bill_id=bill_id, actor_id=actor_id, fingerprint=fingerprint, blob_key=key,
             sha256=digest, size_bytes=len(data), mime_type=mime, state='staged')
         db.add(pending)
-        audit(db, actor_audit, ctx, operation_id, 'document.stage', versions=read_decision.policy_versions)
+        audit(db, actor_audit, ctx, operation_id, 'document.stage', versions=read_decision.policy_versions, grant_id=read_decision.grant_id)
         commit(db)
     key = pending.blob_key
     db.rollback()  # release all DB transactions before provider I/O
@@ -411,7 +413,7 @@ def save_document(db, gov, actor_id, ctx, account_id, bill_id, body, upload, act
     db.flush()
     result = saved_description(db, gov, actor_id, ctx, row)
     audit(db, actor_audit, ctx, row.version_id, 'bill.register' if new_bill else 'document.replace',
-          versions=decision.policy_versions, bill_id=bill_id, version=row.version, sha256=digest)
+          versions=decision.policy_versions, bill_id=bill_id, version=row.version, sha256=digest, grant_id=decision.grant_id)
     commit(db)
     return result
 
@@ -442,7 +444,7 @@ def read_document(db, gov, actor_id, ctx, account_id, bill_id, version_id, actor
     if not current or (current.blob_key, current.sha256, current.size_bytes, current.mime_type) != (key, digest, length, mime):
         denied(404)
     audit(db, actor_audit, ctx, version_id, 'document.read', versions=decision.policy_versions,
-          bill_id=bill_id, version=version)
+          bill_id=bill_id, version=version, grant_id=decision.grant_id)
     commit(db)
     return data, mime, version
 

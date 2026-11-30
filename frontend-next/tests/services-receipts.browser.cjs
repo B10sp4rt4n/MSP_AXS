@@ -13,7 +13,7 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
  if(ids.has(file))return ids.get(file);
  const id=modules.length;ids.set(file,id);modules.push('');
  let source=mocks[name]||fs.readFileSync(file,'utf8');
- if(/\.tsx?$/.test(file))source=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2020}}).outputText;
+ if(/\.tsx?$/.test(file))source=ts.transpileModule(source,{fileName:file,compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2020}}).outputText;
  source=source.replace(/process\.env\.NODE_ENV/g,'"production"').replace(/process\.env\.NEXT_PUBLIC_API_URL/g,JSON.stringify(base))
   .replace(/require\(["']([^"']+)["']\)/g,(_,dep)=>`require(${bundle(dep,file)})`);
  modules[id]=`function(require,module,exports){${source}\n}`;return id;
@@ -21,6 +21,12 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
 (async()=>{
  const react=bundle('react'),dom=bundle('react-dom/client'),sync=bundle('react-dom'),component=bundle(path.join(process.cwd(),'src/components/ServiciosClient.tsx'));
  const script=`const mods=[${modules.join(',')}],cache={};function require(id){if(!cache[id]){const m={exports:{}};cache[id]=m;mods[id](require,m,m.exports)}return cache[id].exports}const root=require(${dom}).createRoot(document.getElementById('root'));window.renderSession=()=>require(${sync}).flushSync(()=>root.render(require(${react}).createElement(require(${component}).default)));window.renderSession();`;
+ try{new (require('node:vm').Script)(script,{filename:'services-component-bundle.js'});}catch(error){
+  const match=error.stack.match(/services-component-bundle\.js:(\d+)/);
+  if(match)console.error('Bundle parse location:',script.split('\n')[Number(match[1])-1]);
+  throw error;
+ }
+ if(process.env.AXS_SERVICES_BUNDLE_ONLY==='1'){console.log('PASS services component bundle syntax');return;}
  const postcss=require('postcss'),tailwind=require('@tailwindcss/postcss');
  const css=await postcss([tailwind()]).process(fs.readFileSync('src/app/globals.css','utf8'),{from:path.resolve('src/app/globals.css')});
  const browser=await chromium.launch({headless:true});

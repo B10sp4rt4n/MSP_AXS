@@ -409,3 +409,10 @@ def test_relationship_validator_cannot_clean_without_cleanup_policy(receipts):
     receipts.gov.commit()
     url=f'/servicios/a/mantenimiento/cargas-huerfanas?admin_scope_id={receipts.scopes["admin"]}'
     assert receipts.client.post(url,headers=headers('admin','ADMIN_CONDOMINIO')).status_code==403
+
+
+def test_retry_cannot_change_the_declared_purpose(receipts):
+    body=command()
+    assert send(receipts,body).status_code==200
+    assert send(receipts,body,url=path()+'&purpose=otra_finalidad').status_code==409
+    assert receipts.store.puts==1

@@ -59,11 +59,11 @@ export default function VinculosServicios({ ctx }: { ctx: ServiceContext }) {
     {error ? <div role="alert" className="mt-3"><p className="text-red-300">{error}</p><button className={`${button} mt-2`} onClick={() => { setError(''); setData(null); setAttempt(v=>v+1); }}>Revisar permisos</button></div>
       : !data ? <p role="status" className="mt-3">Consultando personas y viviendas…</p>
       : <><form onSubmit={validate} className="mt-4 space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">Persona<select className={field} name="usuario_id" required disabled={busy} defaultValue=""><option value="" disabled>Selecciona una persona</option>
+        <div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">Persona<select aria-label="Persona" className={field} name="usuario_id" required disabled={busy} defaultValue=""><option value="" disabled>Selecciona una persona</option>
           {data.catalog.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-          <label className="text-sm">Vivienda<select className={field} name="casa_id" required disabled={busy} defaultValue=""><option value="" disabled>Selecciona una vivienda</option>
+          <label className="text-sm">Vivienda<select aria-label="Vivienda" className={field} name="casa_id" required disabled={busy} defaultValue=""><option value="" disabled>Selecciona una vivienda</option>
             {data.catalog.homes.map(h => <option key={h.id} value={h.id}>{h.number}</option>)}</select></label>
-          <label className="text-sm">Relación<select className={field} name="kind" disabled={busy}><option value="ocupante">Ocupante</option><option value="propietario">Propietario</option><option value="autorizado">Autorizado</option></select></label>
+          <label className="text-sm">Relación<select aria-label="Relación" className={field} name="kind" disabled={busy}><option value="ocupante">Ocupante</option><option value="propietario">Propietario</option><option value="autorizado">Autorizado</option></select></label>
           <label className="text-sm">Referencia de validación<input className={field} name="source_ref" maxLength={200} required disabled={busy} placeholder="Contrato o registro verificado" /></label>
         </div>
         <label className="flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" checked={confirmation} disabled={busy} onChange={e=>setConfirmation(e.target.checked)} />Confirmo que validé esta relación. Tendrá vigencia desde ahora hasta su revocación.</label>
