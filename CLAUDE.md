@@ -411,3 +411,5 @@ Formato: `fecha — decisión — motivo`.
 - Contrato, activación y límites en `docs/SERVICIOS_RECIBOS_S2.md`. Las pruebas
   conectadas de CI usan PostgreSQL y HTTP reales, Clerk/Blob sintéticos. No
   sustituye la aceptación integrada del sandbox con Clerk y Blob privados reales.
+
+- Servicios S2 sandbox (30-nov-2026): ensayar en servicios Railway dedicados axs-services-backend/frontend y rama Neon axs-services-s2-20261130, separados del sandbox ARCO. El guard frontend check-services-development.cjs exige API exacta, claves Clerk test y bandera explícita. No cambia el guard del sandbox previo.
