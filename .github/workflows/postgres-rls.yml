@@ -45,6 +45,29 @@ jobs:
           AXS_SERVICES_TEST_OWNER_URL: postgresql+psycopg://axs_rls_ci:ci-only@localhost:5432/axs_services_ci
           AXS_SERVICES_TEST_RUNTIME_URL: postgresql+psycopg://axs_core_app:services-ci-only@localhost:5432/axs_services_ci
         run: python -m pytest -q --no-cov tests/smoke/test_services_s1_postgres.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend-next/package-lock.json
+      - name: Prepare services browser verification
+        working-directory: frontend-next
+        run: |
+          npm ci
+          npm install --no-save --package-lock=false playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Verify services S2 HTTP flow, column grants and concurrency
+        env:
+          AXS_SERVICES_BROWSER_TEST: "1"
+          AXS_SERVICES_BROWSER_ARTIFACT_DIR: frontend-next/screenshots/services
+          AXS_SERVICES_TEST_OWNER_URL: postgresql+psycopg://axs_rls_ci:ci-only@localhost:5432/axs_services_ci
+          AXS_SERVICES_TEST_RUNTIME_URL: postgresql+psycopg://axs_core_app:services-ci-only@localhost:5432/axs_services_ci
+        run: python -m pytest -q --no-cov tests/smoke/test_services_s2_postgres.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: services-synthetic-ui
+          path: frontend-next/screenshots/services/
       - name: Verify RLS and transaction context
         env:
           AXS_TEST_POSTGRES_URL: postgresql+psycopg://axs_rls_ci:ci-only@localhost:5432/axs_rls_ci

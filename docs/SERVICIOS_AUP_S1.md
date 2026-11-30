@@ -1,5 +1,8 @@
 # Servicios y recibos: fundamentos AUP S1
 
+Continuación implementada en `docs/SERVICIOS_RECIBOS_S2.md`. Este documento
+conserva el alcance y la evidencia de la primera entrega S1.
+
 Primera implementación del diseño del 27 de noviembre de 2026, sobre main
 `76bc9d619836f0872241741570fb7974e51d2bf6`. S1 prepara autorización y esquema;
 no es una liberación de recibos ni un módulo instalado en sandbox/productivo.

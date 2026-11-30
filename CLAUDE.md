@@ -390,3 +390,24 @@ Formato: `fecha — decisión — motivo`.
   `docs/SERVICIOS_AUP_S1.md`.
 - Pruebas locales SQLite y gate PostgreSQL dedicados; PostgreSQL local no
   pudo arrancar por bloqueo de sockets. No atribuir aprobación de RLS a SQLite.
+
+## Servicios y recibos AUP S2 — 30-nov-2026
+
+- Implementados API y pantallas Mi vivienda / Servicios comunes para expedientes,
+  recibos y archivos privados PDF/JPEG/PNG con historial de versiones. El ámbito
+  se reconstruye desde la sesión y relaciones vigentes; las descargas revalidan
+  permisos después de recuperar los bytes y comprueban SHA-256/tamaño.
+- Nuevas intenciones durables de carga, cuota por condominio, recuperación de
+  respuestas perdidas, control concurrente de versión y limpieza explícita de
+  cargas no asociadas. Registro y evento de éxito se confirman juntos en CORE.
+- Validación/revocación de relaciones exige scope exacto de administrador,
+  Authority FIRST_TIER del condominio y política versionada. La historia no se
+  reasigna a ocupantes nuevos y no hay acceso privado por rol técnico.
+- Migración aditiva `migrations/20261130_services_s2.sql`, posterior a S1, con
+  FORCE RLS, grants por columna y triggers de transición. El arranque excluye
+  siempre las ocho tablas de servicios de create_all. API y acceso de Inicio
+  requieren banderas explícitas, desactivadas por defecto. Ninguna migración,
+  relación real o despliegue se modificó durante esta preparación.
+- Contrato, activación y límites en `docs/SERVICIOS_RECIBOS_S2.md`. Las pruebas
+  conectadas de CI usan PostgreSQL y HTTP reales, Clerk/Blob sintéticos. No
+  sustituye la aceptación integrada del sandbox con Clerk y Blob privados reales.
