@@ -5,6 +5,14 @@ siguiente paso concreto. Fechas en formato `YYYY-MM-DD`. No borrar entradas
 viejas; el historial completo vive en `git log` pero esto da el "por qué" y
 el "qué falta" sin tener que reconstruirlo del diff.
 
+## 2026-12-07 — Preparación de retoma de Servicios y recibos
+
+- Se comprobaron mediante lectura el estado de los servicios dedicados, sus endpoints públicos, la rama Neon, la configuración de la cuenta de Salvador, el vínculo particular, la asignación administrativa y las políticas GOV vigentes.
+- Ambos health checks respondieron 200; la API sin sesión rechazó con 401/private, no-store; la interfaz protegida dirigió al inicio de sesión. Se conserva el ejemplo común Agua común · Ejemplo ficticio por MXN 123.45, versión 1.
+- Se preparó `docs/SERVICIOS_RETOMA_20261207.md` con acceso, datos de ensayo y seis pasos: Clerk, ejemplo común, expediente particular, carga, historial y cambio de perspectiva. Las evidencias con sesión interactiva se dejaron explícitamente pendientes.
+- No se mutaron datos, permisos ni despliegues. PR #123 continúa en borrador; el ensayo ARCO y producción no se alteraron. Se recuperó el código desde la rama remota para continuar el trabajo.
+- Siguiente paso concreto: completar el acceso con la cuenta preparada y ejecutar el recorrido acompañado. El PASS de Blob/JWT sintético del 30-nov no acredita una sesión Clerk de Salvador.
+
 ---
 
 ## 2026-09-24 — Blindaje de contexto de sesión (Codespace)

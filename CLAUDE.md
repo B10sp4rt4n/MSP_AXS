@@ -5,6 +5,14 @@ colaborador nuevo) sin depender de la memoria de una sesión o de un Codespace
 específico. Si algo relevante cambia, se actualiza este archivo **antes** de
 cerrar la tarea (ver regla al final).
 
+## Retoma de Servicios y recibos — 2026-12-07
+
+Guía vigente para retomar el ensayo S2: `docs/SERVICIOS_RETOMA_20261207.md`.
+Se verificaron salud HTTP, servicios dedicados y configuración de acceso en
+Neon/GOV; sigue pendiente la prueba interactiva Clerk y de las pantallas con
+Salvador. El ensayo y las revisiones desplegadas conservan su estado del 30-nov;
+esta preparación añade documentación y no libera ni modifica producción.
+
 ## Qué es esto
 
 AX-S MSP: sistema de control de acceso para condominios/fraccionamientos,
