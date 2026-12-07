@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/lib/api';
 import { contextPath, servicesRequest, type ServiceContext, type ServiceAccount, type ServiceBill, type DocumentVersion } from '@/lib/services-api';
 import VinculosServicios from './VinculosServicios';
+import LecturaReciboCfe from './LecturaReciboCfe';
 
 const field = 'w-full rounded-lg border border-gray-600 bg-gray-900 px-3 py-2.5 text-white';
 const button = 'min-h-11 rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-500 disabled:opacity-40';
@@ -238,6 +239,7 @@ function ReceiptDetail({ bill, ctx, account, path, query, onSaved }: {
   const lifetime = useRef<AbortController | null>(null);
   const versionPath = `${path}/${encodeURIComponent(bill.bill_id)}/versiones`;
   const readable = account.actions.includes('document.read');
+  const currentPdf = versions?.find(row => row.version === bill.current_version && row.mime_type === 'application/pdf');
   useEffect(() => {
     const abort = new AbortController(); lifetime.current = abort;
     if (readable) void (async () => {
@@ -273,6 +275,9 @@ function ReceiptDetail({ bill, ctx, account, path, query, onSaved }: {
       <div className="min-w-0"><p>Versión {row.version} · {row.status === 'vigente' ? 'Vigente' : 'Sustituida'}</p><p className="mt-1 text-xs text-gray-400">{new Date(row.created_at).toLocaleString('es-MX', { timeZone: ctx.timezone })} · {(row.size_bytes/1024).toFixed(1)} KiB</p></div>
       <button className={secondary} disabled={!!busy} onClick={() => download(row)}>{busy === row.version_id ? 'Descargando…' : `Descargar versión ${row.version}`}</button>
     </li>)}</ul>)}
+    {!error && currentPdf && account.actions.includes('cfe.reading.view') && <LecturaReciboCfe
+      key={currentPdf.version_id} path={`${versionPath}/${encodeURIComponent(currentPdf.version_id)}/lectura${query}`}
+      canCreate={account.actions.includes('cfe.reading.create')} />}
     {!error && account.actions.includes('document.upload') && <ReceiptForm bill={bill} path={path} query={query} onSaved={onSaved} />}
   </section>;
 }

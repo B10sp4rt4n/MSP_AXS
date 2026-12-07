@@ -18,6 +18,7 @@ from backend.db.gov import Authority, AuthorityType, GovStatus
 from backend.services.event_outbox import encolar_evento
 from backend.services.service_access import _live, _policies, _relationship, _scopes, decide_service_access
 from backend.services.service_files import PrivateServiceStore, normalize_document
+from backend.services.services_schema import cfe_reading_enabled
 
 CACHE = {'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'}
 BILL_FIELDS = ('reference', 'period_start', 'period_end', 'issued_on', 'due_on', 'amount', 'currency')
@@ -261,6 +262,11 @@ def list_accounts(db, gov, actor_id, ctx, actor_audit):
         actions = [a for a in ['bill.register', 'document.upload', 'document.read'] if decide_service_access(
             db, gov, actor_id=actor_id, tenant_id=ctx.tenant_id, account_id=row.account_id, action=a,
             purpose=ctx.purpose, relationship_id=ctx.relationship_id, admin_scope_id=ctx.admin_scope_id).allowed]
+        if (cfe_reading_enabled() and row.scope == 'particular' and ctx.relationship_id
+                and ctx.relationship_id == row.custodian_relationship_id and 'document.read' in actions):
+            actions.append('cfe.reading.view')
+            if 'bill.register' in actions:
+                actions.append('cfe.reading.create')
         result.append({'account_id': row.account_id, 'alias': row.alias, 'scope': row.scope, 'actions': actions})
     audit(db, actor_audit, ctx, ctx.tenant_id, 'service.list')
     commit(db)

@@ -14,13 +14,14 @@ from sqlalchemy.orm import Session
 from backend.core.tenant.context import _set_postgres_tenant
 from backend.db.core import Base_CORE, EventOutbox, UserTenantScope, ScopeStatus
 from backend.db.core.service_models import HousingRelationship
-from backend.db.core.service_document_models import ServiceBill, ServiceDocumentVersion, ServiceUpload
+from backend.db.core.service_document_models import ServiceBill, ServiceDocumentVersion, ServiceReceiptReading, ServiceUpload
 from backend.db.gov import Base_GOV, get_gov_db
 from backend.db.core import get_core_db
-from backend.services.services_schema import TABLES, check_schema
+from backend.services.services_schema import READING_TABLE, TABLES, check_schema
 from backend.services import service_receipts as service
 from tests.test_service_access import seed_service_data
 from tests.test_service_receipts import application, enable_controls, enable_storage_limits, command, path, pdf, send
+from tests.test_service_receipt_readings import sample_pdf, reading_path
 from tests.test_reglas_acceso import headers
 
 pytestmark = pytest.mark.integration
@@ -47,10 +48,11 @@ def pg_receipts(db_gov_engine, monkeypatch):
         with gov_owner.begin() as conn:
             conn.execute(text(f'GRANT USAGE ON SCHEMA {gov_schema} TO axs_core_app'))
             conn.execute(text(f'GRANT SELECT ON ALL TABLES IN SCHEMA {gov_schema} TO axs_core_app'))
-        Base_CORE.metadata.create_all(owner,tables=[t for t in Base_CORE.metadata.sorted_tables if t.name not in TABLES])
+        Base_CORE.metadata.create_all(owner,tables=[t for t in Base_CORE.metadata.sorted_tables
+                                                   if t.name not in (*TABLES, READING_TABLE)])
         root=Path(__file__).parents[2]
         with owner.connect().execution_options(isolation_level='AUTOCOMMIT') as conn:
-            for name in ['20261130_services_s1.sql','20261130_services_s2.sql']:
+            for name in ['20261130_services_s1.sql','20261130_services_s2.sql','20261207_services_cfe_reading.sql']:
                 sql=(root/'migrations'/name).read_text().replace('public.',schema+'.')
                 conn.exec_driver_sql(sql,execution_options={'no_parameters':True})
                 conn.exec_driver_sql(sql,execution_options={'no_parameters':True})
@@ -153,6 +155,31 @@ def test_competing_versions_have_one_winner(pg_receipts):
         assert db.get(ServiceBill,body['bill_id']).current_version==2
         assert db.query(ServiceDocumentVersion).count()==2
         assert db.query(ServiceUpload).filter_by(state='staged').count()==1
+
+
+def test_cfe_reading_runtime_rls_and_concurrent_creation(pg_receipts, monkeypatch):
+    monkeypatch.setenv('AXS_SERVICES_CFE_READING_ENABLED', 'true')
+    p = pg_receipts
+    check_schema(p.runtime)
+    body = command()
+    assert send(p, body, file=('fixture.pdf', sample_pdf(), 'application/pdf')).status_code == 200
+    url = reading_path(body)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda _: p.client.post(url, headers=headers('alice', 'RESIDENTE')), range(2)))
+    assert all(r.status_code == 200 for r in responses), [r.text for r in responses]
+    assert responses[0].json() == responses[1].json()
+    assert responses[0].json()['period_matches_receipt'] is False
+    with Session(p.runtime) as db:
+        _set_postgres_tenant(db, 'a')
+        assert db.query(ServiceReceiptReading).count() == db.query(ServiceDocumentVersion).count() == 1
+        assert sum(r.payload['accion'] == 'document.reading.create' for r in db.query(EventOutbox)) == 1
+        _set_postgres_tenant(db, 'b')
+        assert db.query(ServiceReceiptReading).count() == 0
+    for sql in ("UPDATE service_receipt_readings SET data='{}'", 'DELETE FROM service_receipt_readings'):
+        with Session(p.runtime) as db:
+            _set_postgres_tenant(db, 'a')
+            with pytest.raises(DBAPIError):
+                db.execute(text(sql))
 
 
 def test_simultaneous_same_intent_recovers_one_version(pg_receipts):

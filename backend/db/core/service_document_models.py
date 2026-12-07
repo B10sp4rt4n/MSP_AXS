@@ -1,8 +1,9 @@
 """S2 receipt metadata, immutable versions and durable upload intents."""
 from sqlalchemy import (
     BigInteger, CheckConstraint, Column, Date, ForeignKey, ForeignKeyConstraint,
-    Index, Integer, Numeric, String, UniqueConstraint,
+    Index, Integer, JSON, Numeric, String, UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from .engine import Base_CORE
 from .service_models import UTCInstant, utcnow
 
@@ -82,3 +83,23 @@ class ServiceStorageLimit(Base_CORE):
     max_bytes = Column(BigInteger, nullable=False)
     max_files = Column(Integer, nullable=False)
     __table_args__ = (CheckConstraint('max_bytes > 0 AND max_files > 0', name='ck_service_storage_limit'),)
+
+
+class ServiceReceiptReading(Base_CORE):
+    """Append-only draft, keyed to an existing private document version."""
+    __tablename__ = 'service_receipt_readings'
+    condominio_id = Column(String, primary_key=True)
+    bill_id = Column(String, primary_key=True)
+    source_version = Column(Integer, primary_key=True)
+    account_id = Column(String, nullable=False)
+    parser_version = Column(String(40), nullable=False)
+    data = Column(JSON().with_variant(JSONB(), 'postgresql'), nullable=False)
+    created_by = Column(String, ForeignKey('usuarios.usuario_id'), nullable=False)
+    created_at = Column(UTCInstant(), nullable=False, default=utcnow)
+    __table_args__ = (
+        ForeignKeyConstraint(['condominio_id', 'account_id', 'bill_id'],
+                             ['service_bills.condominio_id', 'service_bills.account_id', 'service_bills.bill_id']),
+        ForeignKeyConstraint(['condominio_id', 'bill_id', 'source_version'],
+                             ['service_document_versions.condominio_id', 'service_document_versions.bill_id',
+                              'service_document_versions.version']),
+    )
