@@ -61,3 +61,8 @@ class VersionInput(StrictInput):
 
 class ReadingReviewInput(StrictInput):
     decision: Literal['confirmed', 'needs_review']
+
+
+class AmountGrantInput(StrictInput):
+    grant_id: UUID
+    recipient_id: str = Field(min_length=1, max_length=100)

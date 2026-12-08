@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from backend.core.tenant.context import _set_postgres_tenant
 from backend.db.core import Base_CORE, EventOutbox, UserTenantScope, ScopeStatus
 from backend.db.core.service_models import HousingRelationship
-from backend.db.core.service_document_models import ServiceBill, ServiceDocumentVersion, ServiceReceiptReading, ServiceReceiptReadingReview, ServiceUpload
+from backend.db.core.service_document_models import ServiceBill, ServiceDocumentVersion, ServiceReceiptAmountGrant, ServiceReceiptReading, ServiceReceiptReadingReview, ServiceUpload
 from backend.db.gov import Base_GOV, get_gov_db
 from backend.db.core import get_core_db
 from backend.services.services_schema import MIGRATED_TABLES, check_schema
@@ -22,6 +22,7 @@ from backend.services import service_receipts as service
 from tests.test_service_access import seed_service_data
 from tests.test_service_receipts import application, enable_controls, enable_storage_limits, command, path, pdf, send
 from tests.test_service_receipt_readings import sample_pdf, reading_path
+from tests.test_service_receipt_amount_demo import pilot, create_fictional_draft, confirm_fictional_draft, issue_url, recipient_url
 from tests.test_reglas_acceso import headers
 
 pytestmark = pytest.mark.integration
@@ -58,6 +59,8 @@ def pg_receipts(db_gov_engine, monkeypatch):
                 conn.exec_driver_sql(sql,execution_options={'no_parameters':True})
             review_sql=(root/'migrations/20261208_services_cfe_review.sql').read_text().replace('public.',schema+'.')
             conn.exec_driver_sql(review_sql,execution_options={'no_parameters':True})
+            demo_sql=(root/'migrations/20261208_services_cfe_amount_demo.sql').read_text().replace('public.',schema+'.')
+            conn.exec_driver_sql(demo_sql,execution_options={'no_parameters':True})
             outbox=(root/'migrations/20260930_event_outbox.sql').read_text().replace('public.',schema+'.')
             conn.exec_driver_sql(outbox,execution_options={'no_parameters':True})
             conn.execute(text(f'GRANT USAGE ON SCHEMA {schema} TO axs_core_app'))
@@ -217,6 +220,41 @@ def test_cfe_review_runtime_is_append_only_and_scoped_to_active_version(pg_recei
     new = dict(body, operation_id=change['operation_id'])
     draft = p.client.post(reading_path(new), headers=alice).json()
     assert (draft['source_version'], draft['status'], draft['reviewed_at']) == (2, 'pending_review', None)
+
+
+def test_cfe_synthetic_amount_grant_with_runtime_role(pg_receipts, monkeypatch):
+    from datetime import timedelta
+    content = sample_pdf()
+    pilot(monkeypatch, content)
+    p = pg_receipts
+    check_schema(p.runtime)
+    body = create_fictional_draft(p, content)
+    confirm_fictional_draft(p, body)
+    clock = [service.now()]
+    monkeypatch.setattr(service, 'now', lambda: clock[0])
+    alice, bob = headers('alice', 'RESIDENTE'), headers('bob', 'RESIDENTE')
+    grant = {'grant_id': str(uuid.uuid4()), 'recipient_id': 'bob'}
+    created = p.client.post(issue_url(body), headers=alice, json=grant)
+    assert created.status_code == 200, created.text
+    clock[0] += timedelta(seconds=59)
+    assert p.client.post(recipient_url(grant), headers=alice).status_code == 404
+    assert p.client.post(recipient_url(grant), headers=bob).json()['amount_due'] == '262.00'
+    clock[0] += timedelta(seconds=1)
+    assert p.client.post(recipient_url(grant), headers=bob).status_code == 410
+    with Session(p.runtime) as db:
+        _set_postgres_tenant(db, 'a')
+        r = db.query(ServiceReceiptAmountGrant).one()
+        assert r.expires_at-r.issued_at == timedelta(seconds=60)
+        audits = [e.payload for e in db.query(EventOutbox) if e.payload['entidad_id'] == grant['grant_id']]
+        assert len(audits) == 3 and sum(x['resultado'] == 'denegado' for x in audits) == 1
+        assert '262.20' not in str(audits) and '262.00' not in str(audits)
+        _set_postgres_tenant(db, 'b')
+        assert db.query(ServiceReceiptAmountGrant).count() == 0
+    for statement in ('UPDATE service_receipt_amount_grants SET expires_at=now()', 'DELETE FROM service_receipt_amount_grants'):
+        with Session(p.runtime) as db:
+            _set_postgres_tenant(db, 'a')
+            with pytest.raises(DBAPIError):
+                db.execute(text(statement))
 
 
 def test_simultaneous_same_intent_recovers_one_version(pg_receipts):

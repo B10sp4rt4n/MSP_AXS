@@ -120,3 +120,27 @@ class ServiceReceiptReadingReview(Base_CORE):
                               'service_receipt_readings.source_version']),
         CheckConstraint("decision IN ('confirmed', 'needs_review')", name='ck_service_receipt_review_decision'),
     )
+
+
+class ServiceReceiptAmountGrant(Base_CORE):
+    """Append-only demo permission for one recipient, PDF version, and fixed action."""
+    __tablename__ = 'service_receipt_amount_grants'
+    condominio_id = Column(String, primary_key=True)
+    grant_id = Column(String, primary_key=True)
+    bill_id = Column(String, nullable=False)
+    account_id = Column(String, nullable=False)
+    source_version = Column(Integer, nullable=False)
+    document_id = Column(String, nullable=False)
+    issuer_id = Column(String, ForeignKey('usuarios.usuario_id'), nullable=False)
+    issuer_relationship_id = Column(String, nullable=False)
+    recipient_id = Column(String, ForeignKey('usuarios.usuario_id'), nullable=False)
+    issued_at = Column(UTCInstant(), nullable=False)
+    expires_at = Column(UTCInstant(), nullable=False)
+    __table_args__ = (
+        ForeignKeyConstraint(['condominio_id', 'bill_id', 'source_version'],
+                             ['service_receipt_reading_reviews.condominio_id', 'service_receipt_reading_reviews.bill_id',
+                              'service_receipt_reading_reviews.source_version']),
+        ForeignKeyConstraint(['condominio_id', 'account_id', 'bill_id'],
+                             ['service_bills.condominio_id', 'service_bills.account_id', 'service_bills.bill_id']),
+        CheckConstraint('issuer_id <> recipient_id AND expires_at > issued_at', name='ck_service_receipt_amount_grant'),
+    )

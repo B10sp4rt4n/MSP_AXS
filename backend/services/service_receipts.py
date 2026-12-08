@@ -100,9 +100,9 @@ def check_account(db, gov, actor_id, ctx, account_id, action):
     return decision
 
 
-def audit(db, actor_audit, ctx, entity_id, action, *, versions=(), **metadata):
+def audit(db, actor_audit, ctx, entity_id, action, *, versions=(), outcome='exito', **metadata):
     # No document content, file names, financial fields or service references.
-    encolar_evento(db, ctx.tenant_id, entity_id, {**actor_audit, 'entidad': 'servicio', 'accion': action},
+    encolar_evento(db, ctx.tenant_id, entity_id, {**actor_audit, 'entidad': 'servicio', 'accion': action}, resultado=outcome,
         metadata={'relationship_id': ctx.relationship_id, 'admin_scope_id': ctx.admin_scope_id,
                   'purpose_hash': hashlib.sha256(ctx.purpose.encode()).hexdigest(),
                   'policy_versions': list(versions), **metadata})

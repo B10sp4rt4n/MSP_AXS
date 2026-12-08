@@ -7,7 +7,8 @@ TABLES = ('service_module_settings', 'housing_relationships', 'service_accounts'
           'service_bills', 'service_uploads', 'service_document_versions', 'service_storage_limits')
 READING_TABLE = 'service_receipt_readings'
 REVIEW_TABLE = 'service_receipt_reading_reviews'
-MIGRATED_TABLES = (*TABLES, READING_TABLE, REVIEW_TABLE)
+AMOUNT_GRANT_TABLE = 'service_receipt_amount_grants'
+MIGRATED_TABLES = (*TABLES, READING_TABLE, REVIEW_TABLE, AMOUNT_GRANT_TABLE)
 
 
 def cfe_reading_enabled():
@@ -16,6 +17,11 @@ def cfe_reading_enabled():
 
 def cfe_review_enabled():
     return cfe_reading_enabled() and os.getenv('AXS_SERVICES_CFE_REVIEW_ENABLED', 'false').lower() == 'true'
+
+
+def cfe_amount_demo_enabled():
+    return (cfe_review_enabled() and os.getenv('APP_ENV') == 'test'
+            and bool(os.getenv('AXS_SERVICES_AMOUNT_GRANT_DEMO')))
 
 
 def check_schema(engine):
@@ -28,6 +34,7 @@ def check_schema(engine):
             raise RuntimeError('Services runtime has elevated permissions')
         append_only_tables = tuple(table for table, enabled in (
             (READING_TABLE, cfe_reading_enabled()), (REVIEW_TABLE, cfe_review_enabled()),
+            (AMOUNT_GRANT_TABLE, cfe_amount_demo_enabled()),
         ) if enabled)
         for name in TABLES + append_only_tables:
             row = conn.execute(text('''
@@ -68,4 +75,4 @@ def check_schema(engine):
                 SELECT has_table_privilege(current_user,:table,'INSERT')
                     AND NOT has_any_column_privilege(current_user,:table,'UPDATE')
             """), {'table': table}).scalar_one():
-                raise RuntimeError('CFE reading or review runtime permissions are not ready')
+                raise RuntimeError('CFE runtime permissions are not ready')

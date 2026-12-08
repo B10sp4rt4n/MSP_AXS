@@ -1,5 +1,6 @@
 """Services S2: authenticated metadata and private, audited file delivery."""
 import logging
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.routing import APIRoute
@@ -14,7 +15,8 @@ from backend.db.gov import get_gov_db
 from backend.services.event_outbox import contexto_evento
 from backend.services import service_receipts as service
 from backend.services import service_receipt_readings as readings
-from backend.services.service_inputs import AccountInput, BillInput, ReadingReviewInput, RelationshipInput, RevocationInput, VersionInput
+from backend.services import service_receipt_amount_demo as amount_demo
+from backend.services.service_inputs import AccountInput, AmountGrantInput, BillInput, ReadingReviewInput, RelationshipInput, RevocationInput, VersionInput
 
 
 class PrivateRoute(APIRoute):
@@ -163,6 +165,19 @@ def review_reading(account_id: str, bill_id: str, version_id: str, body: Reading
                    actor: Usuario = Depends(get_current_user)):
     return readings.record_review(db, gov, actor.usuario_id, ctx, account_id, bill_id, version_id,
                                   body.decision, actor_audit(request, actor))
+
+
+@router.post('/{condominio_id}/expedientes/{account_id}/recibos/{bill_id}/versiones/{version_id}/lectura/permiso-importe')
+def issue_amount_grant(account_id: str, bill_id: str, version_id: str, body: AmountGrantInput, request: Request,
+                       ctx=Depends(context), db: Session = Depends(get_core_db), gov: Session = Depends(get_gov_db),
+                       actor: Usuario = Depends(get_current_user)):
+    return amount_demo.issue(db, gov, actor.usuario_id, ctx, account_id, bill_id, version_id, body, actor_audit(request, actor))
+
+
+@router.post('/{condominio_id}/lecturas-compartidas/{grant_id}/importe')
+def use_amount_grant(condominio_id: str, grant_id: UUID, request: Request, db: Session = Depends(get_core_db),
+                     gov: Session = Depends(get_gov_db), actor: Usuario = Depends(get_current_user)):
+    return amount_demo.use(db, gov, actor.usuario_id, condominio_id, str(grant_id), actor_audit(request, actor))
 
 
 @router.post('/{condominio_id}/mantenimiento/cargas-huerfanas')
