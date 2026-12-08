@@ -149,13 +149,18 @@ def _named_message(kind, visit, event):
             f"Hora: {timestamp} (Ciudad de México).\nConsulta AXS para ver los detalles.")
 
 
-def _names_enabled(binding):
+def _name_sharing_allowed(tenant_id, binding_id, user_id, home_id):
     """Name sharing is restricted to the explicitly configured pilot binding."""
-    return (os.getenv("AXS_MUSE_INCLUDE_VISITOR_NAME", "").lower() == "true"
-        and os.getenv("AXS_MUSE_PUBLISH_TENANT") == binding.condominio_id
-        and os.getenv("AXS_MUSE_PUBLISH_BINDING") == binding.binding_id
-        and os.getenv("AXS_MUSE_PAIRING_USER") == binding.usuario_id
-        and os.getenv("AXS_MUSE_PAIRING_HOME") == binding.casa_id)
+    return (bool(binding_id) and os.getenv("AXS_MUSE_INCLUDE_VISITOR_NAME", "").lower() == "true"
+        and os.getenv("AXS_MUSE_PUBLISH_TENANT") == tenant_id
+        and os.getenv("AXS_MUSE_PUBLISH_BINDING") == binding_id
+        and os.getenv("AXS_MUSE_PAIRING_USER") == user_id
+        and os.getenv("AXS_MUSE_PAIRING_HOME") == home_id)
+
+
+def _names_enabled(binding):
+    return _name_sharing_allowed(binding.condominio_id, binding.binding_id,
+        binding.usuario_id, binding.casa_id)
 
 
 def collect(db, tenant_id, *, now=None):

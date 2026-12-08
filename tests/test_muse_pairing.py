@@ -159,6 +159,12 @@ def test_binding_never_outlives_the_muse_watch(client, setup, pilot, monkeypatch
 
 def test_binding_status_discloses_when_names_are_included(client, setup, pilot, monkeypatch):
     monkeypatch.delenv("AXS_MUSE_INCLUDE_VISITOR_NAME", raising=False)
+    response = client.get(BASE, headers=headers("resident", "RESIDENTE"))
+    assert response.json()["nombre_visitante_incluido"] is False
+    monkeypatch.setenv("AXS_MUSE_INCLUDE_VISITOR_NAME", "true")
+    response = client.get(BASE, headers=headers("resident", "RESIDENTE"))
+    assert response.json()["nombre_visitante_incluido"] is True
+    monkeypatch.delenv("AXS_MUSE_INCLUDE_VISITOR_NAME", raising=False)
     assert start(client).status_code == 200
     assert confirm(client, pilot.code).status_code == 200
     response = client.get(BASE, headers=headers("resident", "RESIDENTE"))
