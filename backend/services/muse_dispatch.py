@@ -39,7 +39,9 @@ def publish_one(db, tenant_id, binding_id, publisher, *, now=None):
         return "suppressed"
     def still_eligible():
         db.expire_all()
-        return prepare_notice(db, tenant_id, notice_id, now=datetime.utcnow()) is not None
+        # If the visitor name or event details changed after preparation, do not
+        # publish a stale message to an external channel.
+        return prepare_notice(db, tenant_id, notice_id, now=datetime.utcnow()) == envelope
     try:
         commit_sha = publisher.publish(envelope, now=now, before_write=still_eligible)
     except PublishConflict:
@@ -50,8 +52,17 @@ def publish_one(db, tenant_id, binding_id, publisher, *, now=None):
         notice.status = "blocked"
         notice.error_code = "publisher_unavailable"
     except PublishSuppressed:
-        notice.status = "suppressed"
-        notice.error_code = None
+        # No PUT was made. If only the underlying details changed, retry the
+        # refreshed event; if the binding became ineligible, suppress it.
+        db.expire_all()
+        fresh = prepare_notice(db, tenant_id, notice_id, now=datetime.utcnow())
+        if fresh and fresh != envelope:
+            notice.status = "queued"
+            notice.next_attempt_at = datetime.utcnow() + timedelta(seconds=30)
+            notice.error_code = "details_changed_before_publication"
+        else:
+            notice.status = "suppressed"
+            notice.error_code = None
     except Exception:
         # Includes a lost PUT response: the commit may already exist.
         notice.status = "uncertain"

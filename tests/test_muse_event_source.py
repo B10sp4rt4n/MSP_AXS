@@ -22,6 +22,13 @@ def bind(db, *, binding_id="binding-a", resident="resident", home="home"):
     return row
 
 
+def enable_names(monkeypatch):
+    for key, value in {"AXS_MUSE_INCLUDE_VISITOR_NAME": "true",
+        "AXS_MUSE_PUBLISH_TENANT": "a", "AXS_MUSE_PUBLISH_BINDING": "binding-a",
+        "AXS_MUSE_PAIRING_USER": "resident", "AXS_MUSE_PAIRING_HOME": "home"}.items():
+        monkeypatch.setenv(key, value)
+
+
 def add_other_resident(db):
     db.add(Usuario(usuario_id="resident-b", email="b@example.test", rol="RESIDENTE",
         condominio_id="a", casa_id="other", casa_unidad="102"))
@@ -86,6 +93,61 @@ def test_qr_entry_is_reported_as_an_entry(client, setup):
                  for notice in setup.query(MuseNotice).all()]
     assert sum(item["type"] == "entrada" for item in envelopes) == 1
     assert "Private" not in json.dumps(envelopes)
+
+
+def test_named_notices_distinguish_creation_qr_and_real_entry(client, setup, monkeypatch):
+    enable_names(monkeypatch)
+    bind(setup)
+    created = client.post("/preregistro/crear", json={
+        "nombre_visitante": "María Pérez", "tipo_visita": "proveedor"},
+        headers=headers("resident", "RESIDENTE"))
+    assert created.status_code == 200, created.text
+    visit_id = created.json()["visita_id"]
+    token = setup.query(Visita).filter_by(visita_id=visit_id).one().qr_token
+    assert client.get(f"/qr/validar/{visit_id}/{token}",
+        headers=headers("guard", "GUARDIA")).status_code == 200
+    assert collect(setup, "a") == 3
+    notices = setup.query(MuseNotice).order_by(MuseNotice.created_at).all()
+    envelopes = [prepare_notice(setup, "a", row.notice_id) for row in notices]
+    assert [item["type"] for item in envelopes] == ["registro", "qr", "entrada"]
+    assert [item["message"].splitlines()[0] for item in envelopes] == [
+        "AXS: Visita registrada.", "AXS: QR de visita generado.", "AXS: Entrada registrada."]
+    assert all("Visita: María Pérez\n" in item["message"] for item in envelopes)
+    assert all("(Ciudad de México)" in item["message"] for item in envelopes)
+    serialized = json.dumps(envelopes, ensure_ascii=False)
+    assert all(value not in serialized for value in (visit_id, token, '"home"', '"resident"'))
+
+
+def test_named_notice_falls_back_safely_for_missing_or_untrusted_name():
+    from types import SimpleNamespace
+    from backend.services.muse_event_source import _named_message, _visitor_name
+    assert _visitor_name(None) == "nombre no disponible"
+    assert _visitor_name(" \u202e\n\t ") == "nombre no disponible"
+    assert _visitor_name("  José\n  Muñoz <@123>  ") == "José Muñoz 123"
+    assert _visitor_name("D’Angelo, Ana & Luis") == "D’Angelo, Ana & Luis"
+    assert len(_visitor_name("a" * 100)) == 80
+    message = _named_message("entrada", SimpleNamespace(nombre_visitante="Ana Ejemplo"),
+        SimpleNamespace(created_at=datetime(2024, 1, 3, 18, 5, 28)))
+    assert message == ("AXS: Entrada registrada.\nVisita: Ana Ejemplo\n"
+        "Hora: 03/01/2024 12:05 (Ciudad de México).\nConsulta AXS para ver los detalles.")
+
+
+def test_named_notices_do_not_cross_houses(client, setup, monkeypatch):
+    enable_names(monkeypatch)
+    bind(setup)
+    add_other_resident(setup)
+    bind(setup, binding_id="binding-b", resident="resident-b", home="other")
+    first, second = enter(client, "home"), enter(client, "other")
+    setup.query(Visita).filter_by(visita_id=first).one().nombre_visitante = "Nombre propio"
+    setup.query(Visita).filter_by(visita_id=second).one().nombre_visitante = "Otra vivienda"
+    setup.commit()
+    assert collect(setup, "a") == 2
+    own = setup.query(MuseNotice).filter_by(binding_id="binding-a").one()
+    message = prepare_notice(setup, "a", own.notice_id)["message"]
+    assert "Nombre propio" in message and "Otra vivienda" not in message
+    other = setup.query(MuseNotice).filter_by(binding_id="binding-b").one()
+    envelope = prepare_notice(setup, "a", other.notice_id)
+    assert envelope["name_included"] is False and "Otra vivienda" not in envelope["message"]
 
 
 def test_waiting_arrival_is_suppressed_if_resolved_before_publish(client, setup):

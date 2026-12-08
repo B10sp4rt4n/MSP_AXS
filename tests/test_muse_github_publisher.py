@@ -5,12 +5,12 @@ import json
 
 import httpx
 
-from backend.db.core import MuseNotice
+from backend.db.core import MuseNotice, Visita
 from backend.services.muse_dispatch import mark_abandoned_uncertain, publish_one
 from backend.services.muse_event_source import collect
 from backend.services.muse_github_publisher import GithubPublisher, MESSAGE
 from tests.test_reglas_acceso import db_engine, setup
-from tests.test_muse_event_source import bind, enter
+from tests.test_muse_event_source import bind, enable_names, enter
 from tests.test_reglas_acceso import headers
 
 
@@ -50,6 +50,61 @@ def test_one_real_route_event_creates_one_generic_commit_but_not_a_receipt(clien
     assert all(secret not in serialized for secret in ["Test", '"resident"', '"home"', visit_id, "TEST_TOKEN"])
     # GitHub's commit receipt is intentionally not treated as WhatsApp delivery.
     assert "delivered" not in writes[0]
+
+
+def test_named_entry_is_published_only_when_explicitly_enabled(client, setup, monkeypatch):
+    enable_names(monkeypatch)
+    bind(setup)
+    visit_id = enter(client, "home")
+    assert collect(setup, "a") == 1
+    writes = []
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(200, json=control())
+        body = json.loads(request.content)
+        writes.append(json.loads(base64.b64decode(body["content"])))
+        return httpx.Response(200, json={"commit": {"sha": "b" * 40}})
+    assert publish_one(setup, "a", "binding-a", github(handler)) == "published"
+    assert writes[0]["message"].startswith("AXS: Entrada registrada.\nVisita: Test\nHora: ")
+    assert all(secret not in json.dumps(writes) for secret in [visit_id, '"home"', "TEST_TOKEN"])
+
+
+def test_publisher_keeps_generic_message_when_name_sharing_is_disabled(monkeypatch):
+    monkeypatch.delenv("AXS_MUSE_INCLUDE_VISITOR_NAME", raising=False)
+    writes = []
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(200, json=control())
+        writes.append(json.loads(base64.b64decode(json.loads(request.content)["content"])))
+        return httpx.Response(200, json={"commit": {"sha": "b" * 40}})
+    now = datetime.now(timezone.utc)
+    github(handler).publish({"event_id": "muse_" + "a" * 32,
+        "expires_at": (now + timedelta(hours=1)).isoformat(), "message": "Nombre privado"}, now=now)
+    assert writes[0]["message"] == MESSAGE
+    assert "Nombre privado" not in json.dumps(writes)
+
+
+def test_changed_name_during_github_read_retries_without_publishing_stale_notice(client, setup, monkeypatch):
+    enable_names(monkeypatch)
+    bind(setup)
+    visit_id = enter(client, "home")
+    assert collect(setup, "a") == 1
+    methods, writes = [], []
+    def handler(request):
+        methods.append(request.method)
+        if request.method == "GET":
+            if len(methods) == 1:
+                setup.query(Visita).filter_by(visita_id=visit_id).one().nombre_visitante = "Otro nombre"
+                setup.commit()
+            return httpx.Response(200, json=control())
+        writes.append(json.loads(base64.b64decode(json.loads(request.content)["content"])))
+        return httpx.Response(200, json={"commit": {"sha": "b" * 40}})
+    publisher, now = github(handler), datetime.utcnow()
+    assert publish_one(setup, "a", "binding-a", publisher, now=now) == "queued"
+    assert methods == ["GET"]
+    assert publish_one(setup, "a", "binding-a", publisher, now=now+timedelta(seconds=31)) == "published"
+    assert methods == ["GET", "GET", "PUT"]
+    assert len(writes) == 1 and "Visita: Otro nombre\n" in writes[0]["message"]
 
 
 def test_lost_write_response_is_uncertain_and_is_not_retried(client, setup):

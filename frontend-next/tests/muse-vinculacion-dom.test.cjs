@@ -16,7 +16,7 @@ test('consent, one-time code, honest activation status and revocation',async t=>
   const api={get:async()=>({...state.current}),post:async(p,body)=>{
     state.posts.push({p,body});
     if(p.endsWith('/iniciar')){state.current={estado:'esperando_codigo'};return {publicacion:'preparada'}}
-    if(p.endsWith('/confirmar')){state.current={estado:'vinculado',vence_en:'2026-12-10T16:00:00Z',fuente_habilitada:false,publicador_habilitado:false};return {}}
+    if(p.endsWith('/confirmar')){state.current={estado:'vinculado',vence_en:'2026-12-10T16:00:00Z',fuente_habilitada:false,publicador_habilitado:false,nombre_visitante_incluido:true};return {}}
     state.current={estado:'no_vinculado',disponible:true};return {};
   }};
   const token=async()=>'synthetic',module={exports:{}};
@@ -26,6 +26,8 @@ test('consent, one-time code, honest activation status and revocation',async t=>
   t.after(async()=>{await act(async()=>root.unmount());container.remove()});
   await act(async()=>root.render(React.createElement(module.exports.default,{condominioId:'a'})));
   const button=label=>[...container.querySelectorAll('button')].find(x=>x.textContent===label);
+  assert.match(container.textContent,/avisos son genéricos y no incluyen el nombre/);
+  assert.match(container.textContent,/Acepto recibir avisos genéricos/);
   assert.equal(button('Conectar con Muse').disabled,true);
   await act(async()=>container.querySelector('input[type=checkbox]').click());
   await act(async()=>button('Conectar con Muse').click());
@@ -37,7 +39,22 @@ test('consent, one-time code, honest activation status and revocation',async t=>
   });
   await act(async()=>container.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true})));
   assert.match(container.textContent,/avisos aún no están activados/);
+  assert.match(container.textContent,/incluyen el nombre registrado de la visita/);
+  assert.match(container.textContent,/permanecen en su historial/);
   assert.deepEqual(state.posts.map(x=>x.body),[{consentimiento:true},{codigo:'ABCDEF1234'}]);
   await act(async()=>button('Cancelar avisos').click());
   assert.match(container.textContent,/La vinculación quedó cancelada/);
+});
+
+test('named sharing is disclosed before the resident grants consent',async t=>{
+  const api={get:async()=>({estado:'no_vinculado',disponible:true,nombre_visitante_incluido:true})};
+  const token=async()=>'synthetic',module={exports:{}};
+  const mocked=name=>name==='@clerk/nextjs'?{useAuth:()=>({getToken:token})}:name==='@/lib/api'?{api}:require(name);
+  vm.runInThisContext(`(function(require,module,exports){${source}\n})`,{filename})(mocked,module,module.exports);
+  const container=document.createElement('div');document.body.append(container);const root=createRoot(container);
+  t.after(async()=>{await act(async()=>root.unmount());container.remove()});
+  await act(async()=>root.render(React.createElement(module.exports.default,{condominioId:'a'})));
+  assert.match(container.textContent,/incluyen el nombre registrado de la visita/);
+  assert.match(container.textContent,/compartir con Muse el nombre registrado/);
+  assert.match(container.textContent,/permanecen en su historial/);
 });

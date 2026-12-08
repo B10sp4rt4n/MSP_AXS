@@ -44,15 +44,22 @@ Una exploración de más de 10,000 eventos en la ventana falla cerrada; hay que
 revisar capacidad o paginación antes de usarla con cargas mayores.
 
 Cada evento admisible produce una fila única por vínculo y evento. El publicador
-crea un cambio de `trigger-probe.json` por aviso, con identificador opaco, texto
-genérico, expiración y sin acciones de negocio. No envía nombre, número de casa,
-visitante, QR, identificador original de visita, credencial ni teléfono. El
-repositorio privado conserva el historial de commits y sus horarios: aunque el
-contenido sea genérico, eso permite observar que ocurrió una actualización.
+crea un cambio de `trigger-probe.json` por aviso, con identificador opaco,
+expiración y sin acciones de negocio. Por defecto el mensaje es genérico y no
+contiene el nombre de la visita. Si se activa explícitamente
+`AXS_MUSE_INCLUDE_VISITOR_NAME`, incluye el nombre registrado, el tipo de
+movimiento y la hora de Ciudad de México; exige una autorización específica del
+residente para compartir esos datos con Muse a través de GitHub. No publica la
+dirección, QR, identificador original de visita, credencial ni teléfono.
+
+El repositorio privado conserva el historial de commits: en la modalidad con
+nombre, el nombre y la hora permanecen en ese historial incluso después de que
+el aviso caduque o se sobrescriba. El nombre proviene del registro vigente de la
+visita y se vuelve a verificar antes de publicar; el sistema no lo inventa.
 
 Antes de escribir, se vuelve a comprobar la residencia y vigencia. Muse puede
 leer el commit más tarde: una solicitud podría resolverse entre la publicación
-y la lectura. Por eso el texto sólo avisa que hubo una actualización e indica
+y la lectura. Por eso el texto identifica que se registró una solicitud e indica
 consultar AXS, sin afirmar que alguien continúa esperando. Muse debe ignorar
 avisos vencidos; la decisión y el registro físico permanecen en AXS.
 
@@ -69,9 +76,10 @@ Un conflicto HTTP 409 de GitHub se puede reintentar porque rechazó la escritura
 Una respuesta perdida después de un PUT no se vuelve a enviar a ciegas. Esto
 evita convertir una entrega incierta en un segundo aviso; también significa que
 un evento incierto puede necesitar conciliación para no quedar sin publicar.
-No hay mecanismo implementado de acuse de Muse, ni prueba de deduplicación o de
-entrega efectiva en el teléfono. La capacidad de vigilar varios commits durante
-48 horas fue declarada por Muse, pero aún no se ha observado de extremo a extremo.
+No hay mecanismo implementado de acuse de Muse. En el piloto se observaron tres
+eventos reales publicados en commits distintos y el residente confirmó que los
+avisos llegaron al chat; eso no demuestra que la vigilancia dure 48 horas ni
+garantiza la entrega de eventos posteriores.
 
 Los dos interruptores se configuran separadamente:
 
@@ -88,6 +96,7 @@ AXS_MUSE_WATCHER_UNTIL=
 AXS_MUSE_GITHUB_REPO=
 AXS_MUSE_GITHUB_BRANCH=
 AXS_MUSE_GITHUB_TOKEN=
+AXS_MUSE_INCLUDE_VISITOR_NAME=false
 ```
 
 El token tiene que limitarse al repositorio privado y permisos de contenido
@@ -109,6 +118,8 @@ confirmación. Así no permanece activo después de que termine la vigilancia.
 5. Probar varios eventos reales con autorización y cotejar los identificadores
    de publicación y mensajes recibidos. Verificar un evento de otra vivienda y
    revocación sin entregar contenido. Registrar únicamente el resultado mínimo.
+6. Antes de activar nombres, obtener consentimiento explícito sobre el envío y
+   la persistencia en el historial privado del repositorio.
 
 El intervalo de sondeo declarado por Muse es de un minuto y puede tener retrasos;
 no equivale a webhook ni garantiza tiempos de respuesta para abrir una puerta.
