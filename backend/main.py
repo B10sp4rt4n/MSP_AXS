@@ -97,11 +97,20 @@ async def iniciar_auditoria():
     from backend.services.identificacion_conservacion import worker, schema_enabled
     if schema_enabled():
         app.state.retention_worker = asyncio.create_task(worker(SessionLocal_CORE))
+    from backend.services.muse_event_source import configured_tenants, run_worker
+    muse_tenants = configured_tenants()
+    if muse_tenants:
+        app.state.muse_source_worker = asyncio.create_task(run_worker(SessionLocal_CORE, muse_tenants))
     logger.info("Auditoría durable de visitas y seguridad: worker iniciado")
 
 
 @app.on_event("shutdown")
 async def detener_auditoria():
+    muse_task = getattr(app.state, "muse_source_worker", None)
+    if muse_task:
+        muse_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await muse_task
     retention_task = getattr(app.state, "retention_worker", None)
     if retention_task:
         retention_task.cancel()

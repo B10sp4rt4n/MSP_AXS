@@ -29,6 +29,8 @@ from .models import (
     Visita,
     Evidencia,
     EventOutbox,
+    MuseBinding,
+    MuseNotice,
     SecurityOutbox,
     IdentityRetention,
 )
@@ -60,6 +62,8 @@ __all__ = [
     "Visita",
     "Evidencia",
     "EventOutbox",
+    "MuseBinding",
+    "MuseNotice",
     "SecurityOutbox",
     "IdentityRetention",
 ]
