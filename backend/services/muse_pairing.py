@@ -202,9 +202,11 @@ def status(db, gov, user, tenant):
         usuario_id=user.usuario_id, casa_id=user.casa_id).first()
     now = datetime.utcnow()
     if binding and not binding.revoked_at and binding.expires_at > now:
+        from backend.services.muse_event_source import _names_enabled
         return {"estado": "vinculado", "vence_en": binding.expires_at.replace(tzinfo=timezone.utc).isoformat(),
                 "fuente_habilitada": os.getenv("AXS_MUSE_SOURCE_ENABLED", "").lower() == "true",
-                "publicador_habilitado": os.getenv("AXS_MUSE_PUBLISH_ENABLED", "").lower() == "true"}
+                "publicador_habilitado": os.getenv("AXS_MUSE_PUBLISH_ENABLED", "").lower() == "true",
+                "nombre_visitante_incluido": _names_enabled(binding)}
     row = db.query(MusePairing).filter_by(condominio_id=tenant,
         usuario_id=user.usuario_id, casa_id=user.casa_id).first()
     if row and row.status in ("awaiting", "uncertain") and row.expires_at > now and row.attempts < 5:

@@ -2,7 +2,9 @@
 import base64
 from datetime import datetime, timedelta, timezone
 import json
+import os
 import re
+import unicodedata
 
 import httpx
 
@@ -51,7 +53,19 @@ class GithubPublisher:
         except (KeyError, ValueError, TypeError) as exc:
             raise PublishNotAttempted("Invalid or expired notice") from exc
 
-        return self._write(event_id, MESSAGE, expires, now, before_write)
+        message = MESSAGE
+        if (notice.get("name_included") is True
+                and os.getenv("AXS_MUSE_INCLUDE_VISITOR_NAME", "").lower() == "true"):
+            message = notice.get("message")
+            if not isinstance(message, str) or len(message) > 320:
+                raise PublishNotAttempted("Invalid notice message")
+            lines = message.split("\n")
+            if (len(lines) != 4 or not lines[0].startswith("AXS: ")
+                    or not lines[1].startswith("Visita: ") or not lines[2].startswith("Hora: ")
+                    or lines[3] != "Consulta AXS para ver los detalles."
+                    or any(unicodedata.category(char).startswith("C") for char in message if char != "\n")):
+                raise PublishNotAttempted("Invalid notice message")
+        return self._write(event_id, message, expires, now, before_write)
 
     def publish_pairing(self, event_id, code, expires, *, now=None, before_write=None):
         now = now or datetime.now(timezone.utc)

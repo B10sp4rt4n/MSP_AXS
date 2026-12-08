@@ -10,7 +10,9 @@ from datetime import datetime, timedelta, timezone
 import asyncio
 import logging
 import os
+import unicodedata
 import uuid
+from zoneinfo import ZoneInfo
 
 from backend.core.tenant.context import _set_postgres_tenant
 from backend.core.event.registry import calcular_hash_evento
@@ -94,22 +96,66 @@ def _candidate(db, binding, event, now, *, binding_checked=False):
                     or visit.estado not in ("pendiente", "activa")):
                 return None
             expires_at = min(expires_at, request.expira_en)
-            return "solicitud", expires_at
-        return "actualizacion", expires_at
+            return "solicitud", expires_at, visit
+        return "actualizacion", expires_at, visit
 
     if entity in ("visita", "qr") and metadata.get("estado") == "entrada_registrada":
         if not visit.entrada_registrada_en:
             return None
         if metadata.get("entrada_registrada_en") != visit.entrada_registrada_en.isoformat():
             return None
-        return "entrada", expires_at
+        return "entrada", expires_at, visit
     if entity in ("visita", "qr") and metadata.get("estado") == "salida_registrada":
         if not visit.entrada_registrada_en or not visit.salida_registrada_en:
             return None
         if metadata.get("salida_registrada_en") != visit.salida_registrada_en.isoformat():
             return None
-        return "salida", expires_at
-    return "actualizacion", expires_at
+        return "salida", expires_at, visit
+    if entity == "visita" and payload.get("accion") == "crear":
+        return "registro", expires_at, visit
+    if entity == "qr" and payload.get("accion") == "crear":
+        return "qr", expires_at, visit
+    if entity == "visita" and payload.get("accion") == "revocar":
+        return "cancelacion", expires_at, visit
+    return "actualizacion", expires_at, visit
+
+
+def _visitor_name(value):
+    """Limit untrusted names to one readable line without markup or controls."""
+    if not isinstance(value, str):
+        return "nombre no disponible"
+    value = unicodedata.normalize("NFKC", value)
+    chars = []
+    for char in value:
+        if char.isspace():
+            chars.append(" ")
+        elif unicodedata.category(char)[0] in ("L", "M", "N") or char in "'’-.,&·":
+            chars.append(char)
+    safe = " ".join("".join(chars).split())
+    if not safe:
+        return "nombre no disponible"
+    return safe if len(safe) <= 80 else safe[:79].rstrip() + "…"
+
+
+def _named_message(kind, visit, event):
+    labels = {"entrada": "Entrada registrada", "salida": "Salida registrada",
+        "solicitud": "Solicitud de acceso registrada", "registro": "Visita registrada",
+        "qr": "QR de visita generado", "cancelacion": "Visita cancelada",
+        "actualizacion": "Actualización de visita"}
+    label = labels[kind]
+    timestamp = event.created_at.replace(tzinfo=timezone.utc).astimezone(
+        ZoneInfo("America/Mexico_City")).strftime("%d/%m/%Y %H:%M")
+    return (f"AXS: {label}.\nVisita: {_visitor_name(visit.nombre_visitante)}\n"
+            f"Hora: {timestamp} (Ciudad de México).\nConsulta AXS para ver los detalles.")
+
+
+def _names_enabled(binding):
+    """Name sharing is restricted to the explicitly configured pilot binding."""
+    return (os.getenv("AXS_MUSE_INCLUDE_VISITOR_NAME", "").lower() == "true"
+        and os.getenv("AXS_MUSE_PUBLISH_TENANT") == binding.condominio_id
+        and os.getenv("AXS_MUSE_PUBLISH_BINDING") == binding.binding_id
+        and os.getenv("AXS_MUSE_PAIRING_USER") == binding.usuario_id
+        and os.getenv("AXS_MUSE_PAIRING_HOME") == binding.casa_id)
 
 
 def collect(db, tenant_id, *, now=None):
@@ -152,7 +198,7 @@ def collect(db, tenant_id, *, now=None):
             candidate = _candidate(db, binding, event, now, binding_checked=True)
             if not candidate:
                 continue
-            _, expires_at = candidate
+            _, expires_at, _ = candidate
             stmt = insert(MuseNotice).values(
                 notice_id="muse_" + uuid.uuid4().hex,
                 condominio_id=tenant_id, binding_id=binding.binding_id,
@@ -165,7 +211,7 @@ def collect(db, tenant_id, *, now=None):
 
 
 def prepare_notice(db, tenant_id, notice_id, *, now=None):
-    """Recheck a queued notice and return only a generic, opaque envelope.
+    """Recheck a queued notice and return an opaque, scoped envelope.
 
     Preparing this envelope is not publishing, sending, delivery, or reading.
     """
@@ -185,15 +231,21 @@ def prepare_notice(db, tenant_id, notice_id, *, now=None):
     candidate = _candidate(db, binding, event, now)
     if not candidate or candidate[1] <= now:
         return None
-    kind, expires_at = candidate
+    kind, expires_at, visit = candidate
     messages = {
         "solicitud": "AXS: se registró una solicitud de visita. Consulta su estado en AXS.",
         "entrada": "AXS: se registró la entrada de una visita. Consulta AXS para ver los detalles.",
         "salida": "AXS: se registró la salida de una visita. Consulta AXS para ver los detalles.",
+        "registro": "AXS: se registró una visita. Consulta AXS para ver los detalles.",
+        "qr": "AXS: se generó un QR para una visita. Consulta AXS para ver los detalles.",
+        "cancelacion": "AXS: se canceló una visita. Consulta AXS para ver los detalles.",
         "actualizacion": "AXS: se registró una actualización de una visita. Consulta AXS para ver los detalles.",
     }
+    include_name = _names_enabled(binding)
+    message = _named_message(kind, visit, event) if include_name else messages[kind]
     return {"version": "axs-muse-notice-v1", "event_id": notice.notice_id,
-            "type": kind, "message": messages[kind],
+            "type": kind, "message": message,
+            "name_included": include_name,
             "expires_at": expires_at.replace(tzinfo=timezone.utc).isoformat(),
             "business_actions_allowed": False}
 

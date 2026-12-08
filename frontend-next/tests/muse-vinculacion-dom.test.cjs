@@ -16,7 +16,7 @@ test('consent, one-time code, honest activation status and revocation',async t=>
   const api={get:async()=>({...state.current}),post:async(p,body)=>{
     state.posts.push({p,body});
     if(p.endsWith('/iniciar')){state.current={estado:'esperando_codigo'};return {publicacion:'preparada'}}
-    if(p.endsWith('/confirmar')){state.current={estado:'vinculado',vence_en:'2026-12-10T16:00:00Z',fuente_habilitada:false,publicador_habilitado:false};return {}}
+    if(p.endsWith('/confirmar')){state.current={estado:'vinculado',vence_en:'2026-12-10T16:00:00Z',fuente_habilitada:false,publicador_habilitado:false,nombre_visitante_incluido:true};return {}}
     state.current={estado:'no_vinculado',disponible:true};return {};
   }};
   const token=async()=>'synthetic',module={exports:{}};
@@ -37,6 +37,8 @@ test('consent, one-time code, honest activation status and revocation',async t=>
   });
   await act(async()=>container.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true})));
   assert.match(container.textContent,/avisos aún no están activados/);
+  assert.match(container.textContent,/incluyen el nombre registrado de la visita/);
+  assert.match(container.textContent,/permanecen en su historial/);
   assert.deepEqual(state.posts.map(x=>x.body),[{consentimiento:true},{codigo:'ABCDEF1234'}]);
   await act(async()=>button('Cancelar avisos').click());
   assert.match(container.textContent,/La vinculación quedó cancelada/);
