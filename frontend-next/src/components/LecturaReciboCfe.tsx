@@ -6,7 +6,7 @@ type Reading = {
   status: 'pending_review'; source_version: number; period_matches_receipt: boolean;
   data: {
     period_start: string; period_end: string; due_on: string; cutoff_from: string;
-    tariff: string; consumption_kwh: number; displayed_total: string; total_difference: string;
+    tariff: string; consumption_kwh: number; displayed_total: string;
     previous_net_balance: string;
     charges: Record<'energy' | 'vat' | 'period_charge' | 'public_lighting' | 'total', string>;
     bands: { key: 'basic' | 'intermediate' | 'excess'; kwh: number; subtotal: string }[];
@@ -17,6 +17,34 @@ type Reading = {
 const money = (v: string) => Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: 2 }).format(Number(v));
 const date = (v: string) => v.split('-').reverse().join('/');
 const bandNames = { basic: 'Básico', intermediate: 'Intermedio', excess: 'Excedente' };
+
+function amountInCents(value: string) {
+  if (!/^\d+\.\d{2}$/.test(value)) return null;
+  const cents = Number(value.replace('.', ''));
+  return Number.isSafeInteger(cents) ? cents : null;
+}
+
+function ReceiptAmounts({ total, due }: { total: string; due: string }) {
+  const totalCents = amountInCents(total);
+  const dueCents = amountInCents(due);
+  const delta = totalCents === null || dueCents === null ? null : dueCents - totalCents;
+  // At an exact half peso, the closest whole peso is not unique.
+  const inferred = delta !== null && dueCents !== null && dueCents % 100 === 0 && Math.abs(delta) < 50;
+  const signed = delta === null ? null : new Intl.NumberFormat('es-MX', {
+    style: 'currency', currency: 'MXN', signDisplay: 'exceptZero',
+  }).format(delta / 100);
+  return <>
+    <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+      <div className="rounded-lg bg-gray-800/70 p-2"><dt className="text-gray-300">Importe total del recibo</dt><dd className="font-medium">{totalCents === null ? 'No disponible' : money(total)}</dd></div>
+      <div className="rounded-lg bg-gray-800/70 p-2"><dt className="text-gray-300">Importe a cobrar por el sistema</dt><dd className="font-medium">{dueCents === null ? 'No disponible' : money(due)}</dd></div>
+    </dl>
+    {delta === null
+      ? <p role="alert" className="text-amber-200">No se pudieron comparar los importes.</p>
+      : delta !== 0 && (inferred
+        ? <p className="text-sm text-gray-300">Redondeo inferido: {signed}, calculado a partir de ambos importes.</p>
+        : <p role="alert" className="text-amber-200">Diferencia por revisar: {signed} entre el importe a cobrar y el total del recibo.</p>)}
+  </>;
+}
 
 export default function LecturaReciboCfe({ path, canCreate }: { path: string; canCreate: boolean }) {
   const { getToken } = useAuth();
@@ -67,14 +95,13 @@ export default function LecturaReciboCfe({ path, canCreate }: { path: string; ca
     {reading && data && <>
       <p role="status" className="font-medium text-amber-200">Pendiente de confirmar · Versión {reading.source_version}</p>
       {!reading.period_matches_receipt && <p role="alert" className="text-amber-200">El periodo leído no coincide con el registrado. Revisa el expediente y el PDF.</p>}
-      {Number(data.total_difference) !== 0 && <p className="text-amber-200">Portada y desglose difieren en {money(String(Math.abs(Number(data.total_difference))))}. Se conservan ambos importes.</p>}
+      <ReceiptAmounts total={data.charges.total} due={data.displayed_total} />
       <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
         {[['Periodo', `${date(data.period_start)} — ${date(data.period_end)}`], ['Tarifa', data.tariff],
           ['Consumo', `${data.consumption_kwh} kWh`], ['Límite de pago', date(data.due_on)],
           ['Corte a partir de', date(data.cutoff_from)], ['Energía', money(data.charges.energy)],
           ['IVA', money(data.charges.vat)], ['Cargo del periodo', money(data.charges.period_charge)],
-          ['Alumbrado público', money(data.charges.public_lighting)], ['Saldo previo neto', money(data.previous_net_balance)],
-          ['Total de portada', money(data.displayed_total)], ['Total del desglose', money(data.charges.total)]].map(([label, value]) =>
+          ['Alumbrado público', money(data.charges.public_lighting)], ['Saldo previo neto', money(data.previous_net_balance)]].map(([label, value]) =>
           <div key={label} className="rounded-lg bg-gray-800/70 p-2"><dt className="text-gray-300">{label}</dt><dd className="font-medium">{value}</dd></div>)}
       </dl>
       {data.bands.length > 0 && <ul aria-label="Tramos de consumo" className="flex flex-wrap gap-3 text-sm text-gray-300">
