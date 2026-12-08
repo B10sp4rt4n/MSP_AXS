@@ -2,6 +2,7 @@
 
 import SolicitudesAcceso from "@/components/SolicitudesAcceso";
 import ListaVisitasDesplegable from "@/components/ListaVisitasDesplegable";
+import MuseVinculacion from "@/components/MuseVinculacion";
 
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
@@ -121,6 +122,7 @@ export default function ResidenteClient() {
         )}
 
         {condominioId && <SolicitudesAcceso key={`solicitudes:${condominioId}`} condominioId={condominioId} residente />}
+        {condominioId && <MuseVinculacion key={`muse:${condominioId}`} condominioId={condominioId} />}
         {condominioId && <PresenciaVisitas key={condominioId} condominioId={condominioId} residente />}
 
         <ListaVisitasDesplegable>

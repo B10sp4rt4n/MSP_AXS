@@ -100,6 +100,36 @@ def check(connection):
         """)).mappings().one_or_none()
         if not alexa or alexa["owns_table"] or not alexa["can_link"] or alexa["can_delete"]:
             raise RuntimeError("Falta migración o permisos limitados de vinculación Alexa")
+    muse_source = os.getenv("AXS_MUSE_SOURCE_ENABLED", "").lower() == "true"
+    muse_pairing = os.getenv("AXS_MUSE_PAIRING_ENABLED", "").lower() == "true"
+    muse_publish = os.getenv("AXS_MUSE_PUBLISH_ENABLED", "").lower() == "true"
+    if muse_publish and not muse_source:
+        raise RuntimeError("Muse no puede publicar sin la fuente de eventos")
+    if muse_source or muse_pairing or muse_publish:
+        required = ["AXS_MUSE_SOURCE_TENANTS"] if muse_source else []
+        if muse_pairing or muse_publish:
+            required += ["AXS_MUSE_PUBLISH_TENANT", "AXS_MUSE_PUBLISH_BINDING",
+                         "AXS_MUSE_GITHUB_REPO", "AXS_MUSE_GITHUB_BRANCH", "AXS_MUSE_GITHUB_TOKEN"]
+        if muse_pairing:
+            required += ["AXS_MUSE_PAIRING_USER", "AXS_MUSE_PAIRING_HOME", "AXS_MUSE_WATCHER_UNTIL"]
+        if any(not os.getenv(key, "").strip() for key in required):
+            raise RuntimeError("Falta configuración requerida para el piloto Muse")
+        for table in ("muse_bindings", "muse_pairings", "muse_notices"):
+            check = connection.execute(text("""
+                SELECT c.relrowsecurity, c.relforcerowsecurity,
+                  pg_get_userbyid(c.relowner)=current_user AS owns_table,
+                  has_table_privilege(current_user,c.oid,'SELECT') AND
+                  has_table_privilege(current_user,c.oid,'INSERT') AS can_write,
+                  has_table_privilege(current_user,c.oid,'DELETE') OR
+                  has_table_privilege(current_user,c.oid,'TRUNCATE') AS can_delete,
+                  EXISTS(SELECT 1 FROM pg_policy p WHERE p.polrelid=c.oid) AS has_policy
+                FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                WHERE n.nspname='public' AND c.relname=:table
+            """), {"table": table}).mappings().one_or_none()
+            if (not check or not check["relrowsecurity"] or not check["relforcerowsecurity"]
+                    or check["owns_table"] or not check["can_write"]
+                    or check["can_delete"] or not check["has_policy"]):
+                raise RuntimeError("Muse requiere migración, RLS y permisos limitados en " + table)
     return {"role": role["role"], "tables": sorted([r["relname"] for r in rows] + ["event_outbox", "security_outbox"]), "gate": "PASS"}
 
 
