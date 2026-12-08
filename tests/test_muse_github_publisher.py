@@ -1,6 +1,6 @@
 """Fake GitHub only: exercise publication, privacy, and ambiguous outcomes."""
 import base64
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import json
 
 import httpx
@@ -147,3 +147,19 @@ def test_rapid_entry_and_exit_publish_distinct_commits_in_order(client, setup):
     assert [item["event_id"] for item in state["versions"]] == [row.notice_id for row in ordered]
     assert len({x["event_id"] for x in state["versions"]}) == 2
     assert all(x["message"] == MESSAGE for x in state["versions"])
+
+
+def test_pairing_challenge_is_time_limited_and_contains_no_visit_data():
+    writes = []
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(200, json=control())
+        body = json.loads(request.content)
+        writes.append(json.loads(base64.b64decode(body["content"])))
+        return httpx.Response(200, json={"commit": {"sha": "d"*40}})
+    now = datetime.now(timezone.utc)
+    github(handler).publish_pairing("muse_"+"a"*32, "ABCDEF1234",
+        now+timedelta(minutes=9), now=now, before_write=lambda: True)
+    assert len(writes) == 1 and "ABCDEF1234" in writes[0]["message"]
+    assert writes[0]["business_actions_allowed"] is False
+    assert not any(field in writes[0] for field in ("casa_id", "visita_id", "telefono"))

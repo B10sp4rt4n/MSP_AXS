@@ -31,6 +31,7 @@ jobs:
     - run: node tests/onboarding.browser.cjs
     - run: node tests/guardia-flow.browser.cjs
     - run: node tests/solicitudes-acceso.browser.cjs
+    - run: node tests/muse-vinculacion.browser.cjs
     - run: node tests/identity-profile.browser.cjs
     - run: node tests/arco-cases.browser.cjs
     - run: node tests/provider-console.browser.cjs
@@ -62,6 +63,7 @@ jobs:
     - run: npm install --no-save --package-lock=false jsdom@26.1.0
     - run: node --test tests/corporate-reconciliation-dom.test.cjs
     - run: node --test tests/arco-clients-dom.test.cjs
+    - run: node --test tests/muse-vinculacion-dom.test.cjs
     - run: npx next typegen && npx tsc --noEmit
 
   test:

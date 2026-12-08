@@ -14,7 +14,7 @@ import uuid
 
 from backend.core.tenant.context import _set_postgres_tenant
 from backend.core.event.registry import calcular_hash_evento
-from backend.db.core import EventOutbox, MuseBinding, MuseNotice, SolicitudAcceso, Usuario, Visita
+from backend.db.core import Condominio, EventOutbox, MuseBinding, MuseNotice, SolicitudAcceso, Usuario, Visita
 from backend.services.solicitudes_acceso import residente_vigente
 
 MAX_WINDOW = timedelta(days=2)
@@ -35,6 +35,9 @@ def _active(db, binding, now):
     start, end = binding.starts_at, binding.expires_at
     if (binding.consented_at > start or binding.verified_at > start
             or end <= start or end - start > MAX_WINDOW or not start <= now < end):
+        return False
+    condo = db.query(Condominio).filter_by(condominio_id=binding.condominio_id).first()
+    if not condo or condo.modalidad != "residencial":
         return False
     resident = db.query(Usuario).filter_by(usuario_id=binding.usuario_id).first()
     return residente_vigente(db, resident, binding.condominio_id, binding.casa_id)
@@ -149,8 +152,8 @@ def collect(db, tenant_id, *, now=None):
                 condominio_id=tenant_id, binding_id=binding.binding_id,
                 event_uid=event.event_uid, created_at=event.created_at, expires_at=expires_at,
                 status="queued", attempts=0, next_attempt_at=now,
-            ).on_conflict_do_nothing(index_elements=["binding_id", "event_uid"])
-            count += db.execute(stmt).rowcount
+            ).on_conflict_do_nothing(index_elements=["binding_id", "event_uid"]).returning(MuseNotice.notice_id)
+            count += int(db.execute(stmt).scalar_one_or_none() is not None)
     db.commit()
     return count
 

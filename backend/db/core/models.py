@@ -436,6 +436,23 @@ class MuseBinding(Base_CORE):
     )
 
 
+class MusePairing(Base_CORE):
+    """One expiring challenge for the authenticated resident; no raw code."""
+    __tablename__ = "muse_pairings"
+    pairing_id = Column(String, primary_key=True)
+    condominio_id = Column(String, ForeignKey("condominios_exo.condominio_id"), nullable=False)
+    casa_id = Column(String, ForeignKey("casas.casa_id"), nullable=False)
+    usuario_id = Column(String, ForeignKey("usuarios.usuario_id"), nullable=False)
+    code_hash = Column(String, nullable=False)
+    created_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    attempts = Column(Integer, nullable=False, default=0)
+    status = Column(String, nullable=False, default="awaiting")
+    __table_args__ = (
+        UniqueConstraint("condominio_id", "usuario_id", "casa_id", name="uq_muse_pairing_resident_home"),
+    )
+
+
 class MuseNotice(Base_CORE):
     """Separate notification queue; EVENT delivery is not WhatsApp delivery."""
     __tablename__ = "muse_notices"

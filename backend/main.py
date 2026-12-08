@@ -225,6 +225,8 @@ app.include_router(meta.router)
 app.include_router(webhooks_router.router)
 from backend.routers import alexa_router
 app.include_router(alexa_router.router)
+from backend.routers import muse_pairing_router
+app.include_router(muse_pairing_router.router)
 
 
 # ============================================================

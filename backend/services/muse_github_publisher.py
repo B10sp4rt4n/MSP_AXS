@@ -1,6 +1,6 @@
 """Publish one minimized notice per GitHub commit, never a WhatsApp receipt."""
 import base64
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import re
 
@@ -51,6 +51,20 @@ class GithubPublisher:
         except (KeyError, ValueError, TypeError) as exc:
             raise PublishNotAttempted("Invalid or expired notice") from exc
 
+        return self._write(event_id, MESSAGE, expires, now, before_write)
+
+    def publish_pairing(self, event_id, code, expires, *, now=None, before_write=None):
+        now = now or datetime.now(timezone.utc)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=timezone.utc)
+        if (not re.fullmatch(r"muse_[0-9a-f]{32}", event_id or "")
+                or not re.fullmatch(r"[0-9A-F]{10}", code or "")
+                or expires.tzinfo is None or not now < expires <= now + timedelta(minutes=10)):
+            raise PublishNotAttempted("Invalid pairing challenge")
+        message = f"AXS: tu código de vinculación es {code}. Escríbelo en AXS; vence en un máximo de 10 minutos."
+        return self._write(event_id, message, expires, now, before_write)
+
+    def _write(self, event_id, message, expires, now, before_write):
         url = f"https://api.github.com/repos/{self.repository}/contents/{PATH}"
         headers = {"Authorization": "Bearer " + self._token,
                    "Accept": "application/vnd.github+json",
@@ -72,12 +86,11 @@ class GithubPublisher:
         if before_write is not None and not before_write():
             raise PublishSuppressed("Source or binding is no longer eligible")
 
-        # Every real event is a distinct commit. The private repository stores
-        # only a generic alert and an opaque identifier, never visit details.
+        # Every event is a distinct commit; the pairing code is time-limited.
         control = {"version": "axs-muse-live-v1", "mode": "resident_pilot", "active": True,
             "event_id": event_id, "armed_at": now.astimezone(timezone.utc).isoformat(),
             "expires_at": expires.astimezone(timezone.utc).isoformat(),
-            "message": MESSAGE, "target": "existing_whatsapp_conversation",
+            "message": message, "target": "existing_whatsapp_conversation",
             "delivery_limit": 1, "business_actions_allowed": False}
         encoded = base64.b64encode((json.dumps(control, ensure_ascii=False, indent=2) + "\n").encode()).decode()
         body = {"message": "AXS: publicar aviso de vivienda", "content": encoded,

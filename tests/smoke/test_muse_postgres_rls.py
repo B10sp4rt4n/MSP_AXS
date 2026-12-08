@@ -13,7 +13,7 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.core.tenant.context import _set_postgres_tenant
 from backend.db.core import (AccessLevel, Base_CORE, Casa, Condominio, EventOutbox, MSP,
-    MuseBinding, MuseNotice, ScopeStatus, UserTenantScope, Usuario, Visita)
+    MuseBinding, MuseNotice, MusePairing, ScopeStatus, UserTenantScope, Usuario, Visita)
 from backend.services.event_outbox import contexto_evento, encolar_visita
 from backend.services.muse_dispatch import publish_one
 from backend.services.muse_event_source import collect
@@ -35,7 +35,7 @@ def test_muse_migration_tenant_isolation_and_exclusive_claim():
             assert not conn.execute(text("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user")).scalar_one()
             conn.execute(text(f'CREATE SCHEMA "{schema}"'))
         tables = [table for table in Base_CORE.metadata.sorted_tables
-                  if table.name not in ("muse_bindings", "muse_notices")]
+                  if table.name not in ("muse_bindings", "muse_notices", "muse_pairings")]
         Base_CORE.metadata.create_all(scoped, tables=tables)
         migration = Path("migrations/20261208_muse_notices.sql").read_text()
         migration = migration.replace("public.", schema + ".")
@@ -64,6 +64,7 @@ def test_muse_migration_tenant_isolation_and_exclusive_claim():
                 conn.execute(text(f'CREATE POLICY tenant ON "{schema}".{table} USING '
                     "(condominio_id = current_setting('app.tenant_id',true)) WITH CHECK "
                     "(condominio_id = current_setting('app.tenant_id',true))"))
+        event_ids = {}
         for tenant in ("a", "b"):
             with factory() as db:
                 _set_postgres_tenant(db, tenant)
@@ -72,12 +73,16 @@ def test_muse_migration_tenant_isolation_and_exclusive_claim():
                     casa_id="house-"+tenant, usuario_id="user-"+tenant,
                     consented_at=now-timedelta(seconds=4), verified_at=now-timedelta(seconds=3),
                     starts_at=now-timedelta(seconds=2), expires_at=now+timedelta(hours=47)))
+                db.add(MusePairing(pairing_id="pair-"+tenant, condominio_id=tenant,
+                    casa_id="house-"+tenant, usuario_id="user-"+tenant,
+                    code_hash="synthetic", created_at=now, expires_at=now+timedelta(minutes=9),
+                    status="awaiting", attempts=0))
                 visit = Visita(visita_id="visit-"+tenant, condominio_id=tenant,
                     casa_unidad="101", destino_id="house-"+tenant, destino_tipo="vivienda",
                     estado="entrada_registrada", entrada_registrada_en=now)
                 db.add(visit)
                 db.flush()
-                encolar_visita(db, visit, contexto_evento(SimpleNamespace(usuario_id="guard"), "token"))
+                event_ids[tenant] = encolar_visita(db, visit, contexto_evento(SimpleNamespace(usuario_id="guard"), "token"))
                 db.commit()
                 assert collect(db, tenant) == 1
                 assert collect(db, tenant) == 0
@@ -85,10 +90,32 @@ def test_muse_migration_tenant_isolation_and_exclusive_claim():
             _set_postgres_tenant(db, "a")
             assert [row.binding_id for row in db.query(MuseBinding).all()] == ["binding-a"]
             assert [row.binding_id for row in db.query(MuseNotice).all()] == ["binding-a"]
+            assert [row.pairing_id for row in db.query(MusePairing).all()] == ["pair-a"]
         with factory() as db:
             _set_postgres_tenant(db, "b")
             assert [row.binding_id for row in db.query(MuseBinding).all()] == ["binding-b"]
             assert [row.binding_id for row in db.query(MuseNotice).all()] == ["binding-b"]
+            assert [row.pairing_id for row in db.query(MusePairing).all()] == ["pair-b"]
+
+        # Tenant A cannot forge a resident/home from B or reuse B's source event.
+        with factory() as db:
+            _set_postgres_tenant(db, "a")
+            now = datetime.utcnow()
+            db.add(MuseBinding(binding_id="cross-home", condominio_id="a", casa_id="house-b",
+                usuario_id="user-b", consented_at=now, verified_at=now, starts_at=now,
+                expires_at=now+timedelta(hours=1)))
+            with pytest.raises(Exception, match="row-level security"):
+                db.commit()
+            db.rollback()
+        with factory() as db:
+            _set_postgres_tenant(db, "a")
+            now = datetime.utcnow()
+            db.add(MuseNotice(notice_id="cross-event", condominio_id="a", binding_id="binding-a",
+                event_uid=event_ids["b"], status="queued", created_at=now,
+                expires_at=now+timedelta(minutes=1), attempts=0, next_attempt_at=now))
+            with pytest.raises(Exception, match="row-level security"):
+                db.commit()
+            db.rollback()
 
         class SlowPublisher:
             def publish(self, envelope, *, now, before_write):
