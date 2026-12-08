@@ -2,11 +2,10 @@
 import io
 import uuid
 
-from pypdf import PdfWriter
 from reportlab.pdfgen import canvas
 
 from backend.db.core import EventOutbox
-from backend.db.core.service_document_models import ServiceBill, ServiceDocumentVersion, ServiceReceiptReading
+from backend.db.core.service_document_models import ServiceBill, ServiceDocumentVersion, ServiceReceiptReading, ServiceReceiptReadingReview
 from tests.test_reglas_acceso import headers
 from tests.test_service_receipts import command, path, receipts, send
 
@@ -42,8 +41,9 @@ def save(data, **changes):
     return body
 
 
-def reading_path(body, **kw):
-    return path(suffix=f'/{body["bill_id"]}/versiones/{body["operation_id"]}/lectura', **kw)
+def reading_path(body, *, review=False, **kw):
+    suffix = f'/{body["bill_id"]}/versiones/{body["operation_id"]}/lectura'
+    return path(suffix=suffix + ('/revision' if review else ''), **kw)
 
 
 def test_draft_persists_once_without_duplicate_file_or_mutating_receipt(receipts, monkeypatch):
@@ -105,3 +105,59 @@ def test_replaced_version_is_not_current_and_never_reused(receipts, monkeypatch)
     assert receipts.client.get(reading_path(body), headers=alice).status_code == 404
     new = {**body, 'operation_id': change['operation_id']}
     assert receipts.client.get(reading_path(new), headers=alice).json() is None
+
+
+def test_review_seals_actor_and_version_and_does_not_inherit(receipts, monkeypatch):
+    monkeypatch.setenv('AXS_SERVICES_CFE_READING_ENABLED', 'true')
+    monkeypatch.setenv('AXS_SERVICES_CFE_REVIEW_ENABLED', 'true')
+    body = save(receipts)
+    alice = headers('alice', 'RESIDENTE')
+    url = reading_path(body, review=True)
+    assert receipts.client.post(url, headers=alice, json={'decision': 'confirmed'}).status_code == 409
+    pending = receipts.client.post(reading_path(body), headers=alice).json()
+    assert pending['review_enabled'] and pending['reviewed_at'] is None
+    assert receipts.client.post(url, headers=alice, json={'decision': 'confirmed', 'reviewed_by': 'bob'}).status_code == 422
+    bob = headers('bob', 'RESIDENTE')
+    assert receipts.client.post(reading_path(body, review=True, relationship='rel_bob'), headers=bob,
+                                json={'decision': 'confirmed'}).status_code == 404
+    result = receipts.client.post(url, headers=alice, json={'decision': 'confirmed'})
+    assert result.status_code == 200, result.text
+    review = result.json()
+    assert review['status'] == 'confirmed' and review['reviewed_at'] and review['data'] == pending['data']
+    assert receipts.client.post(url, headers=alice, json={'decision': 'confirmed'}).json() == review
+    assert receipts.client.post(url, headers=alice, json={'decision': 'needs_review'}).status_code == 409
+    assert receipts.client.get(reading_path(body), headers=alice).json() == review
+    event = [r.payload for r in receipts.db.query(EventOutbox).all() if r.payload['accion'] == 'document.reading.review']
+    assert len(event) == 1 and event[0]['identity_id'] == 'alice' and event[0]['entidad_id'] == body['operation_id']
+    assert event[0]['metadata_json']['decision'] == 'confirmed' and '262.20' not in str(event[0])
+    row = receipts.db.query(ServiceReceiptReadingReview).one()
+    assert (row.reviewed_by, row.source_version, row.decision) == ('alice', 1, 'confirmed')
+    assert str(receipts.db.query(ServiceBill).one().amount) == '261.99'
+    change = {'operation_id': str(uuid.uuid4()), 'expected_version': 1}
+    assert send(receipts, change, url=path(suffix=f'/{body["bill_id"]}/versiones'),
+                file=('fixture.pdf', sample_pdf(), 'application/pdf')).status_code == 200
+    assert receipts.client.post(url, headers=alice, json={'decision': 'confirmed'}).status_code == 404
+    new = dict(body, operation_id=change['operation_id'])
+    assert receipts.client.get(reading_path(new), headers=alice).json() is None
+    draft = receipts.client.post(reading_path(new), headers=alice).json()
+    assert (draft['source_version'], draft['status'], draft['reviewed_at']) == (2, 'pending_review', None)
+    marked = receipts.client.post(reading_path(new, review=True), headers=alice, json={'decision': 'needs_review'})
+    assert marked.status_code == 200 and marked.json()['status'] == 'needs_review'
+    assert receipts.db.query(ServiceReceiptReadingReview).count() == 2
+
+
+def test_review_default_off_and_does_not_commit_without_audit(receipts, monkeypatch):
+    from backend.services import service_receipts
+    monkeypatch.setenv('AXS_SERVICES_CFE_READING_ENABLED', 'true')
+    monkeypatch.delenv('AXS_SERVICES_CFE_REVIEW_ENABLED', raising=False)
+    body = save(receipts)
+    alice = headers('alice', 'RESIDENTE')
+    assert 'review_enabled' not in receipts.client.post(reading_path(body), headers=alice).json()
+    url = reading_path(body, review=True)
+    assert receipts.client.post(url, headers=alice, json={'decision': 'confirmed'}).status_code == 404
+    monkeypatch.setenv('AXS_SERVICES_CFE_REVIEW_ENABLED', 'true')
+    def audit_unavailable(*args, **kwargs):
+        raise RuntimeError('Synthetic audit unavailable')
+    monkeypatch.setattr(service_receipts, 'audit', audit_unavailable)
+    assert receipts.client.post(url, headers=alice, json={'decision': 'confirmed'}).status_code == 503
+    assert receipts.db.query(ServiceReceiptReadingReview).count() == 0

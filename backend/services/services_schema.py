@@ -6,10 +6,16 @@ from sqlalchemy import text
 TABLES = ('service_module_settings', 'housing_relationships', 'service_accounts', 'service_access_grants',
           'service_bills', 'service_uploads', 'service_document_versions', 'service_storage_limits')
 READING_TABLE = 'service_receipt_readings'
+REVIEW_TABLE = 'service_receipt_reading_reviews'
+MIGRATED_TABLES = (*TABLES, READING_TABLE, REVIEW_TABLE)
 
 
 def cfe_reading_enabled():
     return os.getenv('AXS_SERVICES_CFE_READING_ENABLED', 'false').lower() == 'true'
+
+
+def cfe_review_enabled():
+    return cfe_reading_enabled() and os.getenv('AXS_SERVICES_CFE_REVIEW_ENABLED', 'false').lower() == 'true'
 
 
 def check_schema(engine):
@@ -20,7 +26,10 @@ def check_schema(engine):
         memberships = conn.execute(text('SELECT count(*) FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname=current_user)')).scalar_one()
         if elevated or memberships or conn.execute(text("SELECT has_schema_privilege(current_user,current_schema(),'CREATE')")).scalar_one():
             raise RuntimeError('Services runtime has elevated permissions')
-        for name in TABLES + ((READING_TABLE,) if cfe_reading_enabled() else ()):
+        append_only_tables = tuple(table for table, enabled in (
+            (READING_TABLE, cfe_reading_enabled()), (REVIEW_TABLE, cfe_review_enabled()),
+        ) if enabled)
+        for name in TABLES + append_only_tables:
             row = conn.execute(text('''
                 SELECT c.relrowsecurity, c.relforcerowsecurity,
                     pg_get_userbyid(c.relowner)=current_user AS owned,
@@ -54,8 +63,9 @@ def check_schema(engine):
             AND NOT t.tgisinternal AND t.tgenabled='O'""")).scalar_one()
         if triggers != 3:
             raise RuntimeError('Services migration guards are missing')
-        if cfe_reading_enabled() and not conn.execute(text("""
-            SELECT has_table_privilege(current_user,:table,'INSERT')
-                AND NOT has_any_column_privilege(current_user,:table,'UPDATE')
-        """), {'table': READING_TABLE}).scalar_one():
-            raise RuntimeError('CFE reading runtime permissions are not ready')
+        for table in append_only_tables:
+            if not conn.execute(text("""
+                SELECT has_table_privilege(current_user,:table,'INSERT')
+                    AND NOT has_any_column_privilege(current_user,:table,'UPDATE')
+            """), {'table': table}).scalar_one():
+                raise RuntimeError('CFE reading or review runtime permissions are not ready')

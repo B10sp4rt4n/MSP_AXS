@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from backend.core.tenant.context import _set_postgres_tenant
 from backend.db.core import Base_CORE, ScopeStatus, UserTenantScope
 from backend.db.core.service_models import HousingRelationship, ServiceAccount, ServiceModuleSettings
+from backend.services.services_schema import MIGRATED_TABLES
 from tests.test_service_access import seed_service_data, add_grant, decide
 
 
@@ -37,7 +38,7 @@ def pg_services(db_gov_session):
         with owner.begin() as conn:
             conn.execute(text(f'CREATE SCHEMA {schema}'))
         # Existing identity models first; services tables must come from SQL.
-        Base_CORE.metadata.create_all(owner, tables=[t for t in Base_CORE.metadata.sorted_tables if t.name not in TABLES])
+        Base_CORE.metadata.create_all(owner, tables=[t for t in Base_CORE.metadata.sorted_tables if t.name not in MIGRATED_TABLES])
         migration = (Path(__file__).parents[2] / "migrations/20261130_services_s1.sql").read_text()
         migration = migration.replace("public.", f"{schema}.")
         with owner.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:

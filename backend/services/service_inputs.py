@@ -57,3 +57,7 @@ class BillInput(StrictInput):
 class VersionInput(StrictInput):
     operation_id: UUID
     expected_version: int = Field(ge=1)
+
+
+class ReadingReviewInput(StrictInput):
+    decision: Literal['confirmed', 'needs_review']

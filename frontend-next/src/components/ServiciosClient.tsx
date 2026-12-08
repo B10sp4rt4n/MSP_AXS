@@ -277,7 +277,7 @@ function ReceiptDetail({ bill, ctx, account, path, query, onSaved }: {
     </li>)}</ul>)}
     {!error && currentPdf && account.actions.includes('cfe.reading.view') && <LecturaReciboCfe
       key={currentPdf.version_id} path={`${versionPath}/${encodeURIComponent(currentPdf.version_id)}/lectura${query}`}
-      canCreate={account.actions.includes('cfe.reading.create')} />}
+      canCreate={account.actions.includes('cfe.reading.create')} timeZone={ctx.timezone} />}
     {!error && account.actions.includes('document.upload') && <ReceiptForm bill={bill} path={path} query={query} onSaved={onSaved} />}
   </section>;
 }

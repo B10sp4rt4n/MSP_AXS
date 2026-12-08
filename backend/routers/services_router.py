@@ -14,7 +14,7 @@ from backend.db.gov import get_gov_db
 from backend.services.event_outbox import contexto_evento
 from backend.services import service_receipts as service
 from backend.services import service_receipt_readings as readings
-from backend.services.service_inputs import AccountInput, BillInput, RelationshipInput, RevocationInput, VersionInput
+from backend.services.service_inputs import AccountInput, BillInput, ReadingReviewInput, RelationshipInput, RevocationInput, VersionInput
 
 
 class PrivateRoute(APIRoute):
@@ -155,6 +155,14 @@ def create_reading(account_id: str, bill_id: str, version_id: str, request: Requ
                    db: Session = Depends(get_core_db), gov: Session = Depends(get_gov_db),
                    actor: Usuario = Depends(get_current_user)):
     return readings.create(db, gov, actor.usuario_id, ctx, account_id, bill_id, version_id, actor_audit(request, actor))
+
+
+@router.post('/{condominio_id}/expedientes/{account_id}/recibos/{bill_id}/versiones/{version_id}/lectura/revision')
+def review_reading(account_id: str, bill_id: str, version_id: str, body: ReadingReviewInput, request: Request,
+                   ctx=Depends(context), db: Session = Depends(get_core_db), gov: Session = Depends(get_gov_db),
+                   actor: Usuario = Depends(get_current_user)):
+    return readings.record_review(db, gov, actor.usuario_id, ctx, account_id, bill_id, version_id,
+                                  body.decision, actor_audit(request, actor))
 
 
 @router.post('/{condominio_id}/mantenimiento/cargas-huerfanas')

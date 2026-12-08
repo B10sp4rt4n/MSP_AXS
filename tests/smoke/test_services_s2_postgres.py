@@ -14,10 +14,10 @@ from sqlalchemy.orm import Session
 from backend.core.tenant.context import _set_postgres_tenant
 from backend.db.core import Base_CORE, EventOutbox, UserTenantScope, ScopeStatus
 from backend.db.core.service_models import HousingRelationship
-from backend.db.core.service_document_models import ServiceBill, ServiceDocumentVersion, ServiceReceiptReading, ServiceUpload
+from backend.db.core.service_document_models import ServiceBill, ServiceDocumentVersion, ServiceReceiptReading, ServiceReceiptReadingReview, ServiceUpload
 from backend.db.gov import Base_GOV, get_gov_db
 from backend.db.core import get_core_db
-from backend.services.services_schema import READING_TABLE, TABLES, check_schema
+from backend.services.services_schema import MIGRATED_TABLES, check_schema
 from backend.services import service_receipts as service
 from tests.test_service_access import seed_service_data
 from tests.test_service_receipts import application, enable_controls, enable_storage_limits, command, path, pdf, send
@@ -49,13 +49,15 @@ def pg_receipts(db_gov_engine, monkeypatch):
             conn.execute(text(f'GRANT USAGE ON SCHEMA {gov_schema} TO axs_core_app'))
             conn.execute(text(f'GRANT SELECT ON ALL TABLES IN SCHEMA {gov_schema} TO axs_core_app'))
         Base_CORE.metadata.create_all(owner,tables=[t for t in Base_CORE.metadata.sorted_tables
-                                                   if t.name not in (*TABLES, READING_TABLE)])
+                                                   if t.name not in MIGRATED_TABLES])
         root=Path(__file__).parents[2]
         with owner.connect().execution_options(isolation_level='AUTOCOMMIT') as conn:
             for name in ['20261130_services_s1.sql','20261130_services_s2.sql','20261207_services_cfe_reading.sql']:
                 sql=(root/'migrations'/name).read_text().replace('public.',schema+'.')
                 conn.exec_driver_sql(sql,execution_options={'no_parameters':True})
                 conn.exec_driver_sql(sql,execution_options={'no_parameters':True})
+            review_sql=(root/'migrations/20261208_services_cfe_review.sql').read_text().replace('public.',schema+'.')
+            conn.exec_driver_sql(review_sql,execution_options={'no_parameters':True})
             outbox=(root/'migrations/20260930_event_outbox.sql').read_text().replace('public.',schema+'.')
             conn.exec_driver_sql(outbox,execution_options={'no_parameters':True})
             conn.execute(text(f'GRANT USAGE ON SCHEMA {schema} TO axs_core_app'))
@@ -182,6 +184,41 @@ def test_cfe_reading_runtime_rls_and_concurrent_creation(pg_receipts, monkeypatc
                 db.execute(text(sql))
 
 
+def test_cfe_review_runtime_is_append_only_and_scoped_to_active_version(pg_receipts, monkeypatch):
+    monkeypatch.setenv('AXS_SERVICES_CFE_READING_ENABLED', 'true')
+    monkeypatch.setenv('AXS_SERVICES_CFE_REVIEW_ENABLED', 'true')
+    p = pg_receipts
+    check_schema(p.runtime)
+    body = command()
+    assert send(p, body, file=('fixture.pdf', sample_pdf(), 'application/pdf')).status_code == 200
+    alice = headers('alice', 'RESIDENTE')
+    assert p.client.post(reading_path(body), headers=alice).status_code == 200
+    url = reading_path(body, review=True)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: p.client.post(url, headers=alice, json={'decision': 'confirmed'}), range(2)))
+    assert all(response.status_code == 200 for response in results), [response.text for response in results]
+    assert results[0].json() == results[1].json()
+    assert p.client.post(url, headers=alice, json={'decision': 'needs_review'}).status_code == 409
+    with Session(p.runtime) as db:
+        _set_postgres_tenant(db, 'a')
+        assert db.query(ServiceReceiptReadingReview).one().reviewed_by == 'alice'
+        assert sum(r.payload['accion'] == 'document.reading.review' for r in db.query(EventOutbox)) == 1
+        _set_postgres_tenant(db, 'b')
+        assert db.query(ServiceReceiptReadingReview).count() == 0
+    for sql in ("UPDATE service_receipt_reading_reviews SET decision='needs_review'", 'DELETE FROM service_receipt_reading_reviews'):
+        with Session(p.runtime) as db:
+            _set_postgres_tenant(db, 'a')
+            with pytest.raises(DBAPIError):
+                db.execute(text(sql))
+    change = {'operation_id': str(uuid.uuid4()), 'expected_version': 1}
+    assert send(p, change, url=path(suffix=f'/{body["bill_id"]}/versiones'),
+                file=('fixture.pdf', sample_pdf(), 'application/pdf')).status_code == 200
+    assert p.client.post(url, headers=alice, json={'decision': 'confirmed'}).status_code == 404
+    new = dict(body, operation_id=change['operation_id'])
+    draft = p.client.post(reading_path(new), headers=alice).json()
+    assert (draft['source_version'], draft['status'], draft['reviewed_at']) == (2, 'pending_review', None)
+
+
 def test_simultaneous_same_intent_recovers_one_version(pg_receipts):
     p=pg_receipts
     p.store.barrier=threading.Barrier(2)
@@ -261,10 +298,12 @@ def test_runtime_rejects_cross_tenant_object_links(pg_receipts):
             db.commit()
 
 
-def test_browser_to_api_to_postgres_complete_story(pg_receipts,tmp_path):
+def test_browser_to_api_to_postgres_complete_story(pg_receipts,tmp_path,monkeypatch):
     """Real loopback HTTP + Chromium; Clerk identity provider is a local stub."""
     if os.getenv('AXS_SERVICES_BROWSER_TEST')!='1':
         pytest.skip('Browser story runs in the dedicated services CI job')
+    monkeypatch.setenv('AXS_SERVICES_CFE_READING_ENABLED', 'true')
+    monkeypatch.setenv('AXS_SERVICES_CFE_REVIEW_ENABLED', 'true')
     import base64
     import socket
     import subprocess
@@ -299,7 +338,7 @@ def test_browser_to_api_to_postgres_complete_story(pg_receipts,tmp_path):
         env={**os.environ,'AXS_SERVICES_BROWSER_BASE':f'http://127.0.0.1:{port}',
             'AXS_SERVICES_BROWSER_ALICE_TOKEN':create_access_token('alice','RESIDENTE'),
             'AXS_SERVICES_BROWSER_ADMIN_TOKEN':create_access_token('admin','ADMIN_CONDOMINIO'),
-            'AXS_SERVICES_BROWSER_PDF':base64.b64encode(pdf()).decode(),
+            'AXS_SERVICES_BROWSER_PDF':base64.b64encode(sample_pdf()).decode(),
             'AXS_SERVICES_SCREENSHOTS':str(tmp_path/'screenshots')}
         result=subprocess.run(['node','tests/services-receipts.browser.cjs'],cwd=Path(__file__).parents[2]/'frontend-next',
                               env=env,capture_output=True,text=True,timeout=180)
@@ -311,6 +350,8 @@ def test_browser_to_api_to_postgres_complete_story(pg_receipts,tmp_path):
             assert db.query(ServiceBill).count()==1
             assert db.query(ServiceDocumentVersion).count()==2
             assert db.query(ServiceUpload).filter_by(state='attached').count()==2
+            assert [(r.source_version,r.decision) for r in db.query(ServiceReceiptReadingReview)
+                    .order_by(ServiceReceiptReadingReview.source_version)]==[(1,'confirmed'),(2,'needs_review')]
             assert db.query(EventOutbox).filter(EventOutbox.payload.isnot(None)).count()>5
         destination=os.getenv('AXS_SERVICES_BROWSER_ARTIFACT_DIR')
         if destination:

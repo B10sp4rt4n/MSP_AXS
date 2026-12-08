@@ -103,3 +103,20 @@ class ServiceReceiptReading(Base_CORE):
                              ['service_document_versions.condominio_id', 'service_document_versions.bill_id',
                               'service_document_versions.version']),
     )
+
+
+class ServiceReceiptReadingReview(Base_CORE):
+    """One immutable human decision per reading and PDF version."""
+    __tablename__ = 'service_receipt_reading_reviews'
+    condominio_id = Column(String, primary_key=True)
+    bill_id = Column(String, primary_key=True)
+    source_version = Column(Integer, primary_key=True)
+    decision = Column(String(20), nullable=False)
+    reviewed_by = Column(String, ForeignKey('usuarios.usuario_id'), nullable=False)
+    reviewed_at = Column(UTCInstant(), nullable=False, default=utcnow)
+    __table_args__ = (
+        ForeignKeyConstraint(['condominio_id', 'bill_id', 'source_version'],
+                             ['service_receipt_readings.condominio_id', 'service_receipt_readings.bill_id',
+                              'service_receipt_readings.source_version']),
+        CheckConstraint("decision IN ('confirmed', 'needs_review')", name='ck_service_receipt_review_decision'),
+    )

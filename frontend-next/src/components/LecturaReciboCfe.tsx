@@ -2,8 +2,10 @@ import { useAuth } from '@clerk/nextjs';
 import { useEffect, useRef, useState } from 'react';
 import { servicesRequest } from '@/lib/services-api';
 
+type ReviewDecision = 'confirmed' | 'needs_review';
 type Reading = {
-  status: 'pending_review'; source_version: number; period_matches_receipt: boolean;
+  status: 'pending_review' | ReviewDecision; source_version: number; period_matches_receipt: boolean;
+  review_enabled?: boolean; reviewed_at?: string | null;
   data: {
     period_start: string; period_end: string; due_on: string; cutoff_from: string;
     tariff: string; consumption_kwh: number; displayed_total: string;
@@ -46,10 +48,10 @@ function ReceiptAmounts({ total, due }: { total: string; due: string }) {
   </>;
 }
 
-export default function LecturaReciboCfe({ path, canCreate }: { path: string; canCreate: boolean }) {
+export default function LecturaReciboCfe({ path, canCreate, timeZone }: { path: string; canCreate: boolean; timeZone: string }) {
   const { getToken } = useAuth();
   const [reading, setReading] = useState<Reading | null>(null);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'reading' | 'error'>('loading');
+  const [status, setStatus] = useState<'loading' | 'ready' | 'reading' | 'reviewing' | 'error'>('loading');
   const [error, setError] = useState('');
   const current = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -82,6 +84,25 @@ export default function LecturaReciboCfe({ path, canCreate }: { path: string; ca
     }
   }
 
+  async function recordReview(decision: ReviewDecision) {
+    const ctrl = current.current;
+    if (!ctrl || !canCreate || status !== 'ready' || !reading?.review_enabled || reading.status !== 'pending_review') return;
+    const [resource, query] = path.split('?', 2);
+    setStatus('reviewing'); setError('');
+    try {
+      const token = await getToken(); if (!token) throw new Error('La sesión terminó.');
+      const result = await servicesRequest<Reading>(`${resource}/revision${query ? `?${query}` : ''}`, token, {
+        method: 'POST', body: { decision }, signal: ctrl.signal,
+      });
+      if (!ctrl.signal.aborted) { setReading(result); setStatus('ready'); }
+    } catch (failure) {
+      if (!ctrl.signal.aborted) {
+        setError(failure instanceof Error ? failure.message : 'No se pudo registrar la revisión.');
+        setStatus('ready');
+      }
+    }
+  }
+
   const data = reading?.data;
   return <section className="space-y-3 rounded-xl border border-gray-700 p-4" aria-label="Lectura del recibo">
     <h4 className="font-semibold">Lectura del recibo</h4>
@@ -93,7 +114,10 @@ export default function LecturaReciboCfe({ path, canCreate }: { path: string; ca
         disabled={status === 'reading'} onClick={generate}>{status === 'reading' ? 'Leyendo PDF…' : 'Leer PDF de CFE'}</button>
     </>}
     {reading && data && <>
-      <p role="status" className="font-medium text-amber-200">Pendiente de confirmar · Versión {reading.source_version}</p>
+      <p role="status" className="font-medium text-amber-200">{reading.status === 'confirmed' ? 'Lectura confirmada'
+        : reading.status === 'needs_review' ? 'Marcada para revisión' : 'Pendiente de confirmar'} · Versión {reading.source_version}</p>
+      {reading.reviewed_at && <p className="text-sm text-gray-300">Decisión registrada el{' '}
+        <time dateTime={reading.reviewed_at}>{new Date(reading.reviewed_at).toLocaleString('es-MX', { timeZone })}</time>.</p>}
       {!reading.period_matches_receipt && <p role="alert" className="text-amber-200">El periodo leído no coincide con el registrado. Revisa el expediente y el PDF.</p>}
       <ReceiptAmounts total={data.charges.total} due={data.displayed_total} />
       <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
@@ -114,6 +138,16 @@ export default function LecturaReciboCfe({ path, canCreate }: { path: string; ca
         </li>)}</ul>
       </details>}
       <p className="text-sm text-gray-300">La ficha no cambia lo registrado ni confirma pagos.</p>
+      {reading.review_enabled && canCreate && reading.status === 'pending_review' && <div className="space-y-2">
+        <p className="text-sm text-gray-300">Compara la ficha con el PDF de esta versión. Tu decisión queda registrada y no se puede editar.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-white disabled:opacity-60"
+            disabled={status !== 'ready'} onClick={() => recordReview('confirmed')}>Confirmar lectura</button>
+          <button type="button" className="min-h-11 rounded-lg border border-gray-600 px-4 py-2 disabled:opacity-60"
+            disabled={status !== 'ready'} onClick={() => recordReview('needs_review')}>Marcar para revisión</button>
+        </div>
+        {status === 'reviewing' && <p role="status">Registrando decisión…</p>}
+      </div>}
     </>}
   </section>;
 }

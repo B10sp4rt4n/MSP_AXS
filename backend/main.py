@@ -138,7 +138,7 @@ logger.info(f"🌍 CORS ACTIVADO: {_allowed_origins}")
 
 try:
     # ✅ Crear tablas en AUP_CORE
-    from backend.services.services_schema import TABLES as SERVICE_TABLES
+    from backend.services.services_schema import MIGRATED_TABLES as SERVICE_TABLES
     Base_CORE.metadata.create_all(bind=engine_core, tables=[
         table for table in Base_CORE.metadata.sorted_tables if table.name not in SERVICE_TABLES
     ])

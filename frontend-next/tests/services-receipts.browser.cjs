@@ -42,9 +42,9 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
   await page.getByLabel('Expediente',{exact:true}).waitFor();
   await page.getByLabel('Expediente',{exact:true}).selectOption('alice_private');
   await page.getByText('Registrar un recibo',{exact:true}).click();
-  await page.getByLabel('Referencia del recibo',{exact:true}).fill('Agua · Ensayo sintético');
-  for(const [label,value] of [['Periodo inicial','2026-11-01'],['Periodo final','2026-11-30'],['Fecha de emisión','2026-11-25'],['Fecha de vencimiento','2026-12-05']])await page.getByLabel(label,{exact:true}).fill(value);
-  await page.getByLabel('Importe del recibo',{exact:true}).fill('1234.50');
+  await page.getByLabel('Referencia del recibo',{exact:true}).fill('Luz · Ensayo sintético');
+  for(const [label,value] of [['Periodo inicial','2026-09-01'],['Periodo final','2026-11-01'],['Fecha de emisión','2026-11-02'],['Fecha de vencimiento','2026-11-21']])await page.getByLabel(label,{exact:true}).fill(value);
+  await page.getByLabel('Importe del recibo',{exact:true}).fill('262.20');
   const pdf=Buffer.from(process.env.AXS_SERVICES_BROWSER_PDF,'base64');
   await page.getByLabel('Archivo del recibo',{exact:true}).setInputFiles({name:'bill.pdf',mimeType:'application/pdf',buffer:pdf});
   await page.getByRole('button',{name:'Guardar recibo',exact:true}).click();
@@ -54,6 +54,11 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
   const download=await downloadPromise;
   const original=fs.readFileSync(await download.path());
   assert.equal(crypto.createHash('sha256').update(original).digest('hex'),crypto.createHash('sha256').update(pdf).digest('hex'));
+  const reading=page.getByRole('region',{name:'Lectura del recibo'});
+  await reading.getByRole('button',{name:'Leer PDF de CFE',exact:true}).click();
+  await reading.getByText('Redondeo inferido:',{exact:false}).waitFor();
+  await reading.getByRole('button',{name:'Confirmar lectura',exact:true}).click();
+  await reading.getByText('Lectura confirmada · Versión 1',{exact:true}).waitFor();
   await page.getByText('Sustituir archivo',{exact:true}).click();
   const details=page.getByRole('region',{name:'Detalle del recibo'});
   await details.getByLabel('Archivo del recibo',{exact:true}).setInputFiles({name:'replacement.pdf',mimeType:'application/pdf',buffer:pdf});
@@ -61,6 +66,10 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
   await page.getByRole('button',{name:'Descargar versión 2',exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Descargar versión 1',exact:true}).count(),1);
   await page.getByText('Versión 1 · Sustituida',{exact:true}).waitFor();
+  await reading.getByRole('button',{name:'Leer PDF de CFE',exact:true}).click();
+  await reading.getByText('Pendiente de confirmar · Versión 2',{exact:true}).waitFor();
+  await reading.getByRole('button',{name:'Marcar para revisión',exact:true}).click();
+  await reading.getByText('Marcada para revisión · Versión 2',{exact:true}).waitFor();
   const screenshots=process.env.AXS_SERVICES_SCREENSHOTS;fs.mkdirSync(screenshots,{recursive:true});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.screenshot({path:path.join(screenshots,'services-mobile.png'),fullPage:true});
@@ -70,7 +79,7 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
   const other=selects.find(o=>o.value==='v:rel_b');assert.ok(other);
   await page.getByLabel('Actuar desde',{exact:true}).selectOption(other.value);
   await page.getByLabel('Expediente',{exact:true}).selectOption('private_b');
-  assert.equal(await page.getByText('Agua · Ensayo sintético',{exact:true}).count(),0);
+  assert.equal(await page.getByText('Luz · Ensayo sintético',{exact:true}).count(),0);
   await page.getByRole('button',{name:'Servicios comunes',exact:true}).click();
   await page.getByRole('heading',{name:'Sin accesos en esta vista',exact:true}).waitFor();
   // Session switch clears all component state and fetches the new identity.
@@ -88,7 +97,7 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
   await page.getByRole('button',{name:'Registrar vínculo validado',exact:true}).click();
   assert.equal((await validated).status(),200);
   await page.getByLabel('Persona',{exact:true}).waitFor();
-  assert.equal(await page.getByText('Agua · Ensayo sintético',{exact:true}).count(),0);
+  assert.equal(await page.getByText('Luz · Ensayo sintético',{exact:true}).count(),0);
   await page.screenshot({path:path.join(screenshots,'services-common.png'),fullPage:true});
   await page.evaluate(token=>{window.fixtureSession={id:'synthetic-alice-again',token};window.renderSession()},process.env.AXS_SERVICES_BROWSER_ALICE_TOKEN);
   await page.getByLabel('Expediente',{exact:true}).waitFor();
@@ -101,7 +110,7 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
   assert.equal(extraDownloads,0);
   assert.equal(await page.getByRole('button',{name:'Descargar versión 2',exact:true}).count(),0);
   assert.deepEqual(errors,[]);
-  console.log('PASS services browser → real HTTP → PostgreSQL: receipt upload/download, two preserved versions, tenant/session isolation, governed relationship form, revocation; no browser errors. Clerk and private object storage are synthetic.');
+  console.log('PASS services browser → real HTTP → PostgreSQL: upload/download, review of two independent versions, tenant/session isolation, governed relationship form, revocation. Clerk and private object storage are synthetic.');
  }catch(error){
   console.error('Synthetic browser errors:',JSON.stringify(errors));
   console.error('Synthetic API responses:',JSON.stringify(responses));

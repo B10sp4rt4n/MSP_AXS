@@ -31,5 +31,16 @@ importes ni texto de recibos.
    de la ficha → otra perspectiva sin acceso → sustitución sin ficha heredada.
    No activar en producción. No adjuntar el PDF real a GitHub, CI o pruebas.
 
-El sandbox conserva sus revisiones desplegadas hasta una autorización de
-activación. La confirmación humana de la ficha queda fuera de esta entrega.
+## Revisión humana por versión
+
+Aplicar `20261208_services_cfe_review.sql` una sola vez en el CORE aislado,
+después de la migración de lectura. Mantener `AXS_SERVICES_CFE_REVIEW_ENABLED`
+apagado fuera del sandbox. La lectura sigue funcionando sin esta opción.
+
+El custodio directo con permisos de lectura y registro puede confirmar la
+ficha o marcarla para revisión una vez por versión vigente. Repetir la misma
+decisión no duplica el registro; una decisión distinta sobre esa versión se
+rechaza. Guardar la decisión y su evento se hace en la misma transacción, sin
+copiar importes o texto del PDF a la auditoría. No se edita la ficha, el PDF
+ni el importe registrado y no se declara ningún pago. Una sustitución conserva
+el historial de la versión anterior y no hereda su decisión.
