@@ -16,11 +16,11 @@ from backend.db.core import (AccessLevel, Base_CORE, Casa, Condominio, EventOutb
     MuseBinding, MuseNotice, MusePairing, ScopeStatus, UserTenantScope, Usuario, Visita)
 from backend.services.event_outbox import contexto_evento, encolar_visita
 from backend.services.muse_dispatch import publish_one
-from backend.services.muse_event_source import collect
+from backend.services.muse_event_source import collect, prepare_notice
 
 
 @pytest.mark.integration
-def test_muse_migration_tenant_isolation_and_exclusive_claim():
+def test_muse_migration_tenant_isolation_and_exclusive_claim(monkeypatch):
     url = os.getenv("AXS_TEST_POSTGRES_URL")
     if not url:
         pytest.skip("Requires disposable non-bypass PostgreSQL")
@@ -79,6 +79,7 @@ def test_muse_migration_tenant_isolation_and_exclusive_claim():
                     status="awaiting", attempts=0))
                 visit = Visita(visita_id="visit-"+tenant, condominio_id=tenant,
                     casa_unidad="101", destino_id="house-"+tenant, destino_tipo="vivienda",
+                    nombre_visitante="Visitante ficticio " + tenant,
                     estado="entrada_registrada", entrada_registrada_en=now)
                 db.add(visit)
                 db.flush()
@@ -91,6 +92,14 @@ def test_muse_migration_tenant_isolation_and_exclusive_claim():
             assert [row.binding_id for row in db.query(MuseBinding).all()] == ["binding-a"]
             assert [row.binding_id for row in db.query(MuseNotice).all()] == ["binding-a"]
             assert [row.pairing_id for row in db.query(MusePairing).all()] == ["pair-a"]
+            for key, value in {"AXS_MUSE_INCLUDE_VISITOR_NAME": "true",
+                "AXS_MUSE_PUBLISH_TENANT": "a", "AXS_MUSE_PUBLISH_BINDING": "binding-a",
+                "AXS_MUSE_PAIRING_USER": "user-a", "AXS_MUSE_PAIRING_HOME": "house-a"}.items():
+                monkeypatch.setenv(key, value)
+            notice_id = db.query(MuseNotice).one().notice_id
+            message = prepare_notice(db, "a", notice_id)["message"]
+            assert "Visitante ficticio a" in message and "Visitante ficticio b" not in message
+            assert prepare_notice(db, "b", notice_id) is None
         with factory() as db:
             _set_postgres_tenant(db, "b")
             assert [row.binding_id for row in db.query(MuseBinding).all()] == ["binding-b"]
