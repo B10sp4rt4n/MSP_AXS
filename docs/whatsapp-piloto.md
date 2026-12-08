@@ -147,3 +147,35 @@ resultado incierto y conciliación, además de autorización vigente al ejecutar
 
 Este PR prepara y verifica el ensayo. No acredita un despliegue, un envío a
 WhatsApp, una prueba física de caseta, vinculación con dot ni una entrega a teléfono.
+
+## Preparación de una llegada para Muse
+
+La evidencia posterior de Dot-Calls PR #1 conserva un aviso sintético coincidente
+reenviado por Salvador. Muse reportó detener después su vigilancia de GitHub;
+el control remoto quedó inactivo. Esa muestra no acredita una conexión continua
+con AXS ni permite asumir que el vigilante sigue ejecutándose.
+
+`python scripts/prepare_muse_arrival.py` ejecuta la creación de una solicitud por
+la ruta HTTP de caseta y su preview con la sesión del residente sintético. Comprueba
+rechazo de otra vivienda/tenant, solicitud pendiente, auditoría persistida y
+ausencia de autorización o entrada. Se detiene antes de decidir o registrar
+movimientos, a diferencia del ensayo de los tres recorridos.
+
+El resultado contiene `control` compatible con el archivo `trigger-probe.json`
+del vigilante anterior, siempre **inactivo**, y `evidence` con digest del preview.
+Sólo sale un texto genérico rotulado PRUEBA, un identificador y un código de
+cotejo. No se copian nombres, vivienda, usuario, teléfono, token ni QR. La vigencia
+es el mínimo entre la solicitud y el preview, sin extender los cinco minutos de AXS.
+Repreparar la misma fuente conserva el mismo identificador, código y mensaje.
+
+Para observar la entrega: Muse debe confirmar primero la reactivación de su
+vigilante en la conversación existente; generar entonces un evento fresco,
+publicarlo con `active=true` y `armed_at` vigente, cotejar la recepción con Salvador
+y desactivar el control. Si vence, no se envía ni se renueva automáticamente.
+Preparar/publicar no prueba recepción ni deduplicación en Muse.
+
+Este incremento une las rutas HTTP de AXS con la preparación del evento de prueba.
+La base local se descarta al terminar: el snapshot pendiente no puede revalidarse
+como una visita operativa después. No incluye publicador automático, outbox de
+entrega, vinculación real de residente, consentimiento de canal ni despliegue.
+Estos pendientes deben resolverse antes de usar solicitudes de personas reales.

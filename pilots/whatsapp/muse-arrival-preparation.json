@@ -1,0 +1,58 @@
+{
+  "control": {
+    "version": "axs-dot-trigger-probe-v1",
+    "test_id": "AXS-MUSE-ARRIVAL-20261208-55e3eed7",
+    "mode": "synthetic",
+    "revision": 3,
+    "active": false,
+    "event_id": "evt_92afb3735e1353ec8368f2ed21c2280c",
+    "nonce": "AXS-MUSE-209E9E82BFB2",
+    "armed_at": null,
+    "expires_at": "2026-12-08T15:59:14.672326+00:00",
+    "target": "existing_whatsapp_conversation_with_salvador",
+    "message": "AXS · PRUEBA DE LLEGADA GENERADA POR AXS: Tienes una visita esperando en caseta. Abre AXS para revisar y responder. Es una prueba con datos ficticios; no corresponde a una visita real. Referencia: evt_92afb3735e1353ec8368f2ed21c2280c. Código: AXS-MUSE-209E9E82BFB2.",
+    "business_actions_allowed": false,
+    "watcher_configured": false,
+    "delivery_limit": 1,
+    "watcher_mechanism": "github_connector_polling",
+    "poll_interval_seconds": 60,
+    "watcher_status": "awaiting_muse_confirmation",
+    "expected_receipt_fields": [
+      "test_id",
+      "event_id",
+      "nonce",
+      "source_commit",
+      "detected_at"
+    ],
+    "source": {
+      "system": "AXS",
+      "environment": "disposable_local_rehearsal",
+      "creation_route": "POST /solicitudes-acceso/{condominio_id}",
+      "preview_route": "POST /whatsapp/piloto/preview",
+      "request_state": "pending_snapshot_only",
+      "live_binding_verified": false
+    }
+  },
+  "evidence": {
+    "version": "axs-muse-arrival-preparation-v1",
+    "test_id": "AXS-MUSE-ARRIVAL-20261208-55e3eed7",
+    "prepared_at": "2026-12-08T15:55:14.710767+00:00",
+    "event_id": "evt_92afb3735e1353ec8368f2ed21c2280c",
+    "nonce": "AXS-MUSE-209E9E82BFB2",
+    "axs_preview_sha256": "55368a7d5c14d45d9284ec41ed0338ebcbea3967dcdaadaa8d5ea2949eba85e3",
+    "source_environment": "disposable_local_rehearsal",
+    "checks": {
+      "notice_did_not_authorize_or_enter": true,
+      "other_tenant_cannot_preview_notice": true,
+      "request_pending_for_original_resident": true,
+      "arrival_audit_is_durable": true
+    },
+    "external_messages_sent": 0,
+    "production_databases_used": 0,
+    "real_resident_binding_verified": false,
+    "continuous_delivery_implemented": false,
+    "whatsapp_received_at": null,
+    "delivery_status": "prepared_inactive_not_dispatched",
+    "limitation": "The disposable database closes after preparing this synthetic event. This cannot validate live pending state, channel binding or production delivery."
+  }
+}

@@ -17,7 +17,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
-def run():
+def run(*, arrival_only=False):
     with TemporaryDirectory(prefix="axs-whatsapp-rehearsal-") as folder:
         # Set BEFORE importing any backend engine; override inherited endpoints.
         for key in ("DATABASE_URL", "DATABASE_CORE_URL", "DATABASE_EVENT_URL", "DATABASE_GOV_URL"):
@@ -32,7 +32,7 @@ def run():
         from backend.main import app
         from backend.core.auth.jwt import create_access_token
         from backend.db.core import (Base_CORE, engine_core, SessionLocal_CORE, MSP, Condominio,
-            Casa, Usuario, UserTenantScope, AccessLevel, ScopeStatus, Visita, SolicitudAcceso)
+            Casa, Usuario, UserTenantScope, AccessLevel, ScopeStatus, Visita, SolicitudAcceso, EventOutbox)
         from backend.db.gov import Base_GOV, engine_gov, SessionLocal_GOV, Policy, PolicyScope, GovStatus
         from backend.db.event import Base_EVENT, engine_event
 
@@ -100,6 +100,28 @@ def run():
             other = headers("demo-b-resident")
             post("/whatsapp/piloto/preview", notice_command, other, 404)
             checks["other_tenant_cannot_preview_notice"] = True
+
+            if arrival_only:
+                # Capture a still-pending request. Do not authorize it or record
+                # entry/exit merely to demonstrate an outgoing notification.
+                with SessionLocal_CORE() as db:
+                    row = db.query(SolicitudAcceso).filter_by(solicitud_id=request["solicitud_id"]).one()
+                    checks["request_pending_for_original_resident"] = (
+                        row.estado == "pendiente" and row.destinatarios == ["demo-a-resident"])
+                    checks["arrival_audit_is_durable"] = any(
+                        event.payload.get("entidad_id") == row.solicitud_id
+                        and event.payload.get("accion") == "solicitar"
+                        for event in db.query(EventOutbox).filter_by(condominio_id="demo-a").all())
+                assert all(checks.values()), checks
+                result = {"case_id": "AXS-MUSE-ARRIVAL", "mode": "local_rehearsal",
+                    "run_at": datetime.now(timezone.utc).isoformat(), "synthetic_data": True,
+                    "external_messages_sent": 0, "production_databases_used": 0,
+                    "source_request_state": "pending_snapshot_only",
+                    "checks": checks, "arrival_preview": notice}
+                engine_core.dispose()
+                engine_gov.dispose()
+                engine_event.dispose()
+                return result
 
             draft = post("/whatsapp/piloto/preview", command("preparar_invitacion",
                 nombre_visitante="Invitada Demo", tipo_visita="visita_personal",
