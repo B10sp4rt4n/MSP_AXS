@@ -295,18 +295,26 @@ def configured_dispatch(tenants):
 
 def dispatch_cycle(core_factory, config):
     from backend.core.recovery_gate import recovery_allowed
-    from backend.services.muse_dispatch import mark_abandoned_uncertain, publish_one
+    from backend.services.muse_dispatch import (
+        mark_abandoned_uncertain, publish_one, publisher_deferred, reconcile_one,
+    )
     if not config or not recovery_allowed(core_factory=core_factory):
         return
     tenant, binding_id, publisher = config
     try:
         with core_factory() as db:
             mark_abandoned_uncertain(db, tenant)
+            if publisher_deferred(db, tenant, binding_id):
+                return
         for _ in range(20):
             with core_factory() as db:
                 status = publish_one(db, tenant, binding_id, publisher)
-            if status in ("idle", "blocked"):
+            if status in ("blocked", "queued"):
+                return
+            if status == "idle":
                 break
+        with core_factory() as db:
+            reconcile_one(db, tenant, binding_id, publisher)
     except Exception as exc:
         logger.warning("Muse publisher pending (%s)", type(exc).__name__)
 

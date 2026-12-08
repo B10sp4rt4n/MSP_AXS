@@ -68,14 +68,32 @@ avisos vencidos; la decisión y el registro físico permanecen en AXS.
 - `queued`: capturado y pendiente; aún no se publicó.
 - `publishing`: un worker reclamó el aviso y puede estar intentando el cambio.
 - `published`: GitHub devolvió el commit; **no es confirmación de WhatsApp**.
-- `uncertain`: se perdió la respuesta o el worker se interrumpió; no se reintenta
-  automáticamente. Hay que conciliar el identificador con los commits.
+- `uncertain`: se perdió la respuesta o el worker se interrumpió. Se busca
+  evidencia positiva en el historial de GitHub, sin volver a publicar.
 - `blocked`, `suppressed` y `expired`: requiere intervención o dejó de ser válido.
 
 Un conflicto HTTP 409 de GitHub se puede reintentar porque rechazó la escritura.
-Una respuesta perdida después de un PUT no se vuelve a enviar a ciegas. Esto
-evita convertir una entrega incierta en un segundo aviso; también significa que
-un evento incierto puede necesitar conciliación para no quedar sin publicar.
+Un timeout, 408, 429, 5xx o rate limit explícito de GitHub durante el GET previo
+se vuelve a encolar: no hubo PUT. Se usan hasta ocho intentos con espera creciente
+de 30 a 300 segundos, respetando Retry-After/fin del límite y la vigencia.
+Un rate limit sin ese dato espera al menos un minuto; la pausa se conserva en
+CORE y se comparte entre los avisos del vínculo durante los ciclos del worker.
+401/403 sin indicación de rate limit, 404 y controles inválidos siguen blocked.
+Los avisos bloqueados por versiones anteriores requieren revisión: no se puede
+inferir su causa temporal a partir del antiguo error genérico.
+
+Una respuesta perdida después de un PUT no se vuelve a enviar a ciegas. Se
+conserva uncertain y se hace una conciliación de sólo lectura, como máximo un
+aviso por ciclo y no antes de su next_attempt_at. La consulta empieza alrededor
+del intento, examina hasta tres páginas de diez versiones y fija las páginas
+posteriores al primer commit obtenido. Sólo una coincidencia positiva del
+event_id y el contrato de control permite registrar published sin otro PUT.
+La ausencia de coincidencia o un fallo de lectura conservan uncertain y una
+espera de diez minutos (o más si el servidor lo exige), hasta vencer la ventana.
+No se interpreta agotar páginas como prueba de que no hubo publicación.
+En una conciliación positiva, published_at es la fecha del commit, a precisión
+de segundos, y error_code=reconciled_from_history distingue ese origen de la
+confirmación normal del PUT. Esto todavía no acredita recepción de WhatsApp.
 No hay mecanismo implementado de acuse de Muse. En el piloto se observaron tres
 eventos reales publicados en commits distintos y el residente confirmó que los
 avisos llegaron al chat; eso no demuestra que la vigilancia dure 48 horas ni

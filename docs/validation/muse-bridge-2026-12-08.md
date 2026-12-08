@@ -1,5 +1,9 @@
 # Validación del puente GitHub con MUSE — 8 de diciembre de 2026
 
+Este informe conserva el resultado observado del código desplegado
+ab5e02a6944e87bb2b557ca90a12208447e841a2. El candidato posterior y sus pruebas
+se describen en [Recuperación de avisos MUSE](../muse-recuperacion.md).
+
 ## Dictamen
 
 El puente publicó los nueve avisos de visitas examinados una vez por evento y los
