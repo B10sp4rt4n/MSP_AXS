@@ -174,6 +174,17 @@ def issue_amount_grant(account_id: str, bill_id: str, version_id: str, body: Amo
     return amount_demo.issue(db, gov, actor.usuario_id, ctx, account_id, bill_id, version_id, body, actor_audit(request, actor))
 
 
+@router.get('/{condominio_id}/lecturas-compartidas/avisos')
+def amount_grant_inbox(condominio_id: str, db: Session = Depends(get_core_db), actor: Usuario = Depends(get_current_user)):
+    return amount_demo.inbox(db, actor.usuario_id, condominio_id)
+
+
+@router.post('/{condominio_id}/lecturas-compartidas/{grant_id}/abrir')
+def activate_amount_grant(condominio_id: str, grant_id: UUID, request: Request, db: Session = Depends(get_core_db),
+                          gov: Session = Depends(get_gov_db), actor: Usuario = Depends(get_current_user)):
+    return amount_demo.activate(db, gov, actor.usuario_id, condominio_id, str(grant_id), actor_audit(request, actor))
+
+
 @router.post('/{condominio_id}/lecturas-compartidas/{grant_id}/importe')
 def use_amount_grant(condominio_id: str, grant_id: UUID, request: Request, db: Session = Depends(get_core_db),
                      gov: Session = Depends(get_gov_db), actor: Usuario = Depends(get_current_user)):

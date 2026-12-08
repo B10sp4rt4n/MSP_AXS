@@ -123,7 +123,7 @@ class ServiceReceiptReadingReview(Base_CORE):
 
 
 class ServiceReceiptAmountGrant(Base_CORE):
-    """Append-only demo permission for one recipient, PDF version, and fixed action."""
+    """Append-only invitation for one recipient, PDF version, and fixed action."""
     __tablename__ = 'service_receipt_amount_grants'
     condominio_id = Column(String, primary_key=True)
     grant_id = Column(String, primary_key=True)
@@ -143,4 +143,18 @@ class ServiceReceiptAmountGrant(Base_CORE):
         ForeignKeyConstraint(['condominio_id', 'account_id', 'bill_id'],
                              ['service_bills.condominio_id', 'service_bills.account_id', 'service_bills.bill_id']),
         CheckConstraint('issuer_id <> recipient_id AND expires_at > issued_at', name='ck_service_receipt_amount_grant'),
+    )
+
+
+class ServiceReceiptAmountOpening(Base_CORE):
+    """One explicit activation; subsequent views never mutate its deadline."""
+    __tablename__ = 'service_receipt_amount_openings'
+    condominio_id = Column(String, primary_key=True)
+    grant_id = Column(String, primary_key=True)
+    opened_at = Column(UTCInstant(), nullable=False)
+    expires_at = Column(UTCInstant(), nullable=False)
+    __table_args__ = (
+        ForeignKeyConstraint(['condominio_id', 'grant_id'],
+                             ['service_receipt_amount_grants.condominio_id', 'service_receipt_amount_grants.grant_id']),
+        CheckConstraint('expires_at > opened_at', name='ck_service_receipt_amount_opening'),
     )

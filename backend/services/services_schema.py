@@ -8,7 +8,8 @@ TABLES = ('service_module_settings', 'housing_relationships', 'service_accounts'
 READING_TABLE = 'service_receipt_readings'
 REVIEW_TABLE = 'service_receipt_reading_reviews'
 AMOUNT_GRANT_TABLE = 'service_receipt_amount_grants'
-MIGRATED_TABLES = (*TABLES, READING_TABLE, REVIEW_TABLE, AMOUNT_GRANT_TABLE)
+AMOUNT_OPENING_TABLE = 'service_receipt_amount_openings'
+MIGRATED_TABLES = (*TABLES, READING_TABLE, REVIEW_TABLE, AMOUNT_GRANT_TABLE, AMOUNT_OPENING_TABLE)
 
 
 def cfe_reading_enabled():
@@ -34,7 +35,7 @@ def check_schema(engine):
             raise RuntimeError('Services runtime has elevated permissions')
         append_only_tables = tuple(table for table, enabled in (
             (READING_TABLE, cfe_reading_enabled()), (REVIEW_TABLE, cfe_review_enabled()),
-            (AMOUNT_GRANT_TABLE, cfe_amount_demo_enabled()),
+            (AMOUNT_GRANT_TABLE, cfe_amount_demo_enabled()), (AMOUNT_OPENING_TABLE, cfe_amount_demo_enabled()),
         ) if enabled)
         for name in TABLES + append_only_tables:
             row = conn.execute(text('''
