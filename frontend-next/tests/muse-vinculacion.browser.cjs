@@ -7,7 +7,7 @@ const mocks = {
   '@/lib/api': `exports.api={get:async()=>({...window.state}),post:async(path,body)=>{
     window.posts.push({path,body});
     if(path.endsWith('/iniciar')){window.state={estado:'esperando_codigo'};return {publicacion:'preparada'};}
-    if(path.endsWith('/confirmar')){window.state={estado:'vinculado',vence_en:'2026-12-10T16:00:00Z',fuente_habilitada:false,publicador_habilitado:false};return {};}
+    if(path.endsWith('/confirmar')){window.state={estado:'vinculado',vence_en:'2026-12-10T16:00:00Z',fuente_habilitada:false,publicador_habilitado:false,nombre_visitante_incluido:true};return {};}
     window.state={estado:'no_vinculado',disponible:true};return {};}};`,
 };
 function bundle(name, parent=path.join(process.cwd(),'entry.js')) {
@@ -40,6 +40,7 @@ function bundle(name, parent=path.join(process.cwd(),'entry.js')) {
     await page.getByLabel('Código recibido por WhatsApp').fill('ABCDEF1234');
     await page.getByRole('button',{name:'Confirmar vinculación'}).click();
     await page.getByText('La conexión está verificada; los avisos aún no están activados.').waitFor();
+    await page.getByText('Los avisos incluyen el nombre registrado de la visita y el movimiento.').waitFor();
     assert.deepEqual(await page.evaluate(()=>window.posts.map(x=>x.body)),[{consentimiento:true},{codigo:'ABCDEF1234'}]);
     await page.getByRole('button',{name:'Cancelar avisos'}).click();
     await page.getByText('La vinculación quedó cancelada.').waitFor();
