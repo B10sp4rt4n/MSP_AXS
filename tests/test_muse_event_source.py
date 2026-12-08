@@ -161,3 +161,19 @@ def test_capture_and_publication_are_closed_without_explicit_configuration(monke
     monkeypatch.setenv("AXS_MUSE_PUBLISH_BINDING", "binding-b")
     assert configured_tenants() == ("a",)
     assert configured_dispatch(("a",)) is None
+
+
+def test_repeated_scans_do_not_recheck_each_already_captured_event(client, setup, monkeypatch):
+    from backend.services import muse_event_source as source
+    bind(setup)
+    for _ in range(4):
+        enter(client, "home")
+    assert collect(setup, "a") == 4
+    calls = []
+    original = source._active
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(source, "_active", counted)
+    assert collect(setup, "a") == 0
+    assert len(calls) == 1

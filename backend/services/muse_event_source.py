@@ -43,9 +43,7 @@ def _active(db, binding, now):
     return residente_vigente(db, resident, binding.condominio_id, binding.casa_id)
 
 
-def _candidate(db, binding, event, now):
-    if not _active(db, binding, now):
-        return None
+def _candidate(db, binding, event, now, *, binding_checked=False):
     payload = event.payload if isinstance(event.payload, dict) else {}
     metadata = payload.get("metadata_json")
     if not isinstance(metadata, dict):
@@ -60,6 +58,8 @@ def _candidate(db, binding, event, now):
 
     entity = payload.get("entidad")
     if entity not in ("visita", "qr", "solicitud_acceso"):
+        return None
+    if not binding_checked and not _active(db, binding, now):
         return None
     try:
         recorded_at = datetime.fromisoformat(payload["timestamp"])
@@ -142,8 +142,14 @@ def collect(db, tenant_id, *, now=None):
         raise RuntimeError("Unsupported database")
     count = 0
     for binding in bindings:
+        existing = {row[0] for row in db.query(MuseNotice.event_uid).filter(
+            MuseNotice.condominio_id == tenant_id, MuseNotice.binding_id == binding.binding_id,
+            MuseNotice.created_at >= binding.starts_at).all()}
         for event in events:
-            candidate = _candidate(db, binding, event, now)
+            if event.event_uid in existing:
+                continue
+            # Capture is internal only. The actual publish revalidates residence.
+            candidate = _candidate(db, binding, event, now, binding_checked=True)
             if not candidate:
                 continue
             _, expires_at = candidate
