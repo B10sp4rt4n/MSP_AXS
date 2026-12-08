@@ -1,0 +1,41 @@
+{
+  "case_id": "AXS-WHATSAPP-PILOT",
+  "mode": "local_rehearsal",
+  "run_at": "2026-12-08T12:49:58.914480+00:00",
+  "synthetic_data": true,
+  "external_messages_sent": 0,
+  "production_databases_used": 0,
+  "dot_capabilities_verified": false,
+  "checks": {
+    "notice_did_not_authorize_or_enter": true,
+    "other_tenant_cannot_preview_notice": true,
+    "draft_did_not_create_visit": true,
+    "explicit_app_confirmation_created_invitation": true,
+    "entry_does_not_claim_physical_presence": true,
+    "exit_uses_recorded_timestamp": true,
+    "attended_notice_is_suppressed": true,
+    "all_previews_explicitly_unsent": true
+  },
+  "transcript": [
+    {
+      "journey": "aviso",
+      "channel": "simulated",
+      "text": "Tienes una visita esperando en caseta. Abre AXS para revisar y responder."
+    },
+    {
+      "journey": "invitacion",
+      "channel": "simulated",
+      "text": "Preparar invitación para Invitada Demo, el 08/12/2026 08:49 CDMX. Revisa los datos y confirma su creación dentro de AXS."
+    },
+    {
+      "journey": "entrada",
+      "channel": "simulated",
+      "text": "Visitante Demo: entrada registrada el 08/12/2026 06:49 CDMX. Sin salida registrada."
+    },
+    {
+      "journey": "salida",
+      "channel": "simulated",
+      "text": "Visitante Demo: entrada registrada el 08/12/2026 06:49 CDMX. Salida registrada el 08/12/2026 06:49 CDMX."
+    }
+  ]
+}

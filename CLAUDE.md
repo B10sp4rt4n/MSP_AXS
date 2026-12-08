@@ -196,6 +196,16 @@ en el código — no inventado). Resumen de las que importan para arrancar:
 
 Formato: `fecha — decisión — motivo`.
 
+- **2026-12-08** — Piloto WhatsApp mediante dot comienza con preparación
+  autenticada en `POST /whatsapp/piloto/preview`, apagada por defecto y con
+  condominios explícitos. Reutiliza SESSION/SCOPE/residencia, solicitudes,
+  reglas y EventOutbox; no crea visitas ni registra movimientos. La creación
+  confirmada se mantiene en la app y ruta canónica. No añade webhook público,
+  tablas, tokens, proveedor ni worker externo. Un celular o referencia de perfil
+  no verifica el canal. Script de ensayo local con DB desechables y red HTTP
+  externa bloqueada; transporte y capacidades de dot pendientes de evidencia.
+  Ver `docs/whatsapp-piloto.md` y `pilots/whatsapp/command.schema.json`.
+
 - **2026-09-30** — Bandeja global `security_outbox` separada de visitas para
   rechazos de sesión, identidad no encontrada y autorización (proveedor,
   condominio, vivienda y rol). No requiere ni fija un tenant operativo.
