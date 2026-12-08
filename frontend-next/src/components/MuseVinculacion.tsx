@@ -66,13 +66,18 @@ export default function MuseVinculacion({ condominioId }: { condominioId: string
     <section className="mb-4 rounded-xl border border-gray-700 bg-gray-900 p-4" aria-labelledby="muse-titulo">
       <h2 id="muse-titulo" className="font-semibold">Avisos de tu vivienda con Muse</h2>
       <p className="mt-2 text-sm text-gray-300">
-        Recibe por WhatsApp avisos de tus visitas hasta por 48 horas, también de noche. Según la configuración del piloto, pueden incluir el nombre registrado y el movimiento.
+        Recibe por WhatsApp avisos de tus visitas hasta por 48 horas, también de noche.
       </p>
+      <p className="mt-1 text-sm text-gray-300">{estado.nombre_visitante_incluido
+        ? "Los avisos incluyen el nombre registrado de la visita y el movimiento."
+        : "Los avisos son genéricos y no incluyen el nombre de la visita."}</p>
       <p className="mt-1 text-sm text-gray-300">Los avisos pasan por tu repositorio privado de GitHub y permanecen en su historial.</p>
       {estado.estado === "no_vinculado" && estado.disponible && <div className="mt-3">
         <label className="flex items-start gap-2 text-sm text-gray-200">
           <input type="checkbox" checked={consentimiento} onChange={e => setConsentimiento(e.target.checked)} />
-          Acepto recibir avisos de esta vivienda y compartir con Muse el nombre registrado de mis visitas mediante el repositorio privado.
+          {estado.nombre_visitante_incluido
+            ? "Acepto recibir avisos y compartir con Muse el nombre registrado de mis visitas mediante el repositorio privado."
+            : "Acepto recibir avisos genéricos de esta vivienda en mi conversación con Muse."}
         </label>
         <button type="button" disabled={!consentimiento || ocupado} onClick={() => accion("iniciar")}
           className="mt-3 rounded bg-blue-600 px-3 py-2 text-sm font-semibold disabled:opacity-50">
@@ -99,9 +104,6 @@ export default function MuseVinculacion({ condominioId }: { condominioId: string
       </form>}
       {estado.estado === "vinculado" && <div className="mt-3 text-sm">
         <p>Vinculación verificada hasta {vencimiento} (hora de Ciudad de México).</p>
-        <p className="mt-1 text-gray-300">{estado.nombre_visitante_incluido
-          ? "Los avisos incluyen el nombre registrado de la visita y el movimiento."
-          : "Los avisos son genéricos y no incluyen el nombre de la visita."}</p>
         <p className="mt-1 text-gray-300">{estado.fuente_habilitada && estado.publicador_habilitado
           ? "Los avisos dependen de que Muse esté vigilando el canal."
           : "La conexión está verificada; los avisos aún no están activados."}</p>

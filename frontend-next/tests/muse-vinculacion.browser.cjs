@@ -36,6 +36,7 @@ function bundle(name, parent=path.join(process.cwd(),'entry.js')) {
     await page.addScriptTag({content:script});
     const connect=page.getByRole('button',{name:'Conectar con Muse'});
     await connect.waitFor();assert.equal(await connect.isDisabled(),true);
+    await page.getByText('Los avisos son genéricos y no incluyen el nombre de la visita.').waitFor();
     await page.getByRole('checkbox').check();await connect.click();
     await page.getByLabel('Código recibido por WhatsApp').fill('ABCDEF1234');
     await page.getByRole('button',{name:'Confirmar vinculación'}).click();
