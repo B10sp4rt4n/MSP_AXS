@@ -1,0 +1,161 @@
+{
+  "$defs": {
+    "ArrivalCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "avisar_visita",
+          "title": "Action",
+          "type": "string"
+        },
+        "solicitud_id": {
+          "format": "uuid",
+          "title": "Solicitud Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "solicitud_id"
+      ],
+      "title": "ArrivalCommand",
+      "type": "object"
+    },
+    "InvitationCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "preparar_invitacion",
+          "title": "Action",
+          "type": "string"
+        },
+        "nombre_visitante": {
+          "maxLength": 120,
+          "minLength": 2,
+          "title": "Nombre Visitante",
+          "type": "string"
+        },
+        "fecha_visita": {
+          "format": "date-time",
+          "title": "Fecha Visita",
+          "type": "string"
+        },
+        "tipo_visita": {
+          "enum": [
+            "eventual",
+            "frecuente",
+            "visita_personal",
+            "proveedor",
+            "entrega"
+          ],
+          "title": "Tipo Visita",
+          "type": "string"
+        },
+        "proposito": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Proposito"
+        }
+      },
+      "required": [
+        "action",
+        "nombre_visitante",
+        "fecha_visita",
+        "tipo_visita"
+      ],
+      "title": "InvitationCommand",
+      "type": "object"
+    },
+    "MovementCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "consultar_movimientos",
+          "title": "Action",
+          "type": "string"
+        },
+        "visita_id": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Visita Id"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "title": "MovementCommand",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": "axs-whatsapp-pilot-v1",
+      "title": "Version",
+      "type": "string"
+    },
+    "mode": {
+      "const": "rehearsal",
+      "title": "Mode",
+      "type": "string"
+    },
+    "request_id": {
+      "format": "uuid",
+      "title": "Request Id",
+      "type": "string"
+    },
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "command": {
+      "discriminator": {
+        "mapping": {
+          "avisar_visita": "#/$defs/ArrivalCommand",
+          "consultar_movimientos": "#/$defs/MovementCommand",
+          "preparar_invitacion": "#/$defs/InvitationCommand"
+        },
+        "propertyName": "action"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ArrivalCommand"
+        },
+        {
+          "$ref": "#/$defs/InvitationCommand"
+        },
+        {
+          "$ref": "#/$defs/MovementCommand"
+        }
+      ],
+      "title": "Command"
+    }
+  },
+  "required": [
+    "version",
+    "mode",
+    "request_id",
+    "expires_at",
+    "command"
+  ],
+  "title": "PilotEnvelope",
+  "type": "object"
+}

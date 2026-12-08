@@ -197,6 +197,8 @@ app.include_router(meta.router)
 app.include_router(webhooks_router.router)
 from backend.routers import alexa_router
 app.include_router(alexa_router.router)
+from backend.routers import whatsapp_pilot_router
+app.include_router(whatsapp_pilot_router.router)
 
 
 # ============================================================
