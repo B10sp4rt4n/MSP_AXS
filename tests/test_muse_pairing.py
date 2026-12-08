@@ -1,10 +1,12 @@
 """Authenticated AXS pairing using a fake Muse transport and synthetic homes."""
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import pytest
 
 from backend.db.core import MuseBinding, MusePairing
 from backend.services import muse_pairing
+from backend.services.muse_github_publisher import PublishNotAttempted
 from backend.services.muse_event_source import collect, prepare_notice
 from tests.test_reglas_acceso import db_engine, setup, headers
 from tests.test_muse_event_source import enter
@@ -104,6 +106,28 @@ def test_unknown_publish_outcome_allows_received_code_but_never_claims_delivery(
     response = start(client)
     assert response.json()["publicacion"] == "incierta"
     assert confirm(client, publisher.code).status_code == 200
+
+
+def test_pairing_read_failure_logs_only_safe_category(client, setup, pilot, monkeypatch, caplog):
+    class UnavailablePublisher:
+        code = None
+
+        def publish_pairing(self, event_id, code, expires, *, now, before_write):
+            self.code = code
+            request = httpx.Request("GET", "https://api.github.com/private", headers={"Authorization": "Bearer secret-test-token"})
+            response = httpx.Response(404, request=request)
+            try:
+                response.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                raise PublishNotAttempted("sensitive exception text") from exc
+
+    publisher = UnavailablePublisher()
+    monkeypatch.setattr(muse_pairing, "make_publisher", lambda: publisher)
+    response = start(client)
+    assert response.status_code == 503
+    assert setup.query(MusePairing).one().status == "blocked"
+    assert "github_read_http_404" in caplog.text
+    assert all(value not in caplog.text for value in (publisher.code, "secret-test-token", "sensitive exception text"))
 
 
 def test_revocation_blocks_queued_notice(client, setup, pilot):

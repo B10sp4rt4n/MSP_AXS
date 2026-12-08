@@ -2,11 +2,13 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
+import logging
 import os
 import secrets
 import uuid
 
 from fastapi import HTTPException
+import httpx
 
 from backend.core.scope.msp_boundary import require_condominio
 from backend.core.tenant.context import _set_postgres_tenant
@@ -16,6 +18,8 @@ from backend.services.muse_github_publisher import (
     GithubPublisher, PublishConflict, PublishNotAttempted, PublishSuppressed,
 )
 from backend.services.solicitudes_acceso import residente_vigente
+
+logger = logging.getLogger("axs.muse.pairing")
 
 
 def authorize(db, gov, user, tenant, *, require_pilot=True):
@@ -127,7 +131,21 @@ def start(db, gov, user, tenant, session_token):
         publisher.publish_pairing("muse_"+uuid.uuid4().hex, code,
             row.expires_at.replace(tzinfo=timezone.utc), now=now.replace(tzinfo=timezone.utc),
             before_write=still_pending)
-    except (PublishConflict, PublishNotAttempted, PublishSuppressed):
+    except (PublishConflict, PublishNotAttempted, PublishSuppressed) as exc:
+        # Report only a bounded failure category, never the challenge, token,
+        # response body, authorization header, or exception text.
+        cause = exc.__cause__
+        if isinstance(exc, PublishNotAttempted) and isinstance(cause, httpx.HTTPStatusError):
+            category = f"github_read_http_{cause.response.status_code}"
+        elif isinstance(exc, PublishNotAttempted) and isinstance(cause, httpx.HTTPError):
+            category = "github_read_network_error"
+        elif isinstance(exc, PublishNotAttempted):
+            category = "invalid_control_or_configuration"
+        elif isinstance(exc, PublishConflict):
+            category = "github_write_conflict"
+        else:
+            category = "pairing_no_longer_eligible"
+        logger.warning("Muse pairing blocked (%s)", category)
         mark_current("blocked")
         raise HTTPException(503, "No se pudo preparar el código. Intenta nuevamente.") from None
     except Exception:
