@@ -7,7 +7,7 @@ import uuid
 from fastapi import HTTPException
 from sqlalchemy import and_, func, text
 from backend.core.security_denial import SecurityDenial
-from backend.db.core import Casa, Condominio, MSPMembership, UserTenantScope, Usuario
+from backend.db.core import AccessLevel, Condominio, ScopeStatus, UserTenantScope, Usuario
 from backend.services.event_outbox import encolar_evento
 from backend.services.service_files import PrivateServiceStore, normalize_document
 from .access import CACHE, Context, authorize, denied
@@ -43,10 +43,8 @@ def commit(db):
 
 
 def contexts(db, gov, actor_id, actor_audit):
-    candidates={row[0] for row in db.query(UserTenantScope.tenant_id).filter_by(usuario_id=actor_id).all()}
-    providers=[row[0] for row in db.query(MSPMembership.msp_id).filter_by(usuario_id=actor_id,estado='activo',revoked_at=None).all()]
-    if providers:
-        candidates.update(row[0] for row in db.query(Condominio.condominio_id).filter(Condominio.msp_id.in_(providers)).all())
+    candidates={row[0] for row in db.query(UserTenantScope.tenant_id).filter_by(usuario_id=actor_id,
+        access_level=AccessLevel.ADMIN_CONDOMINIO,estado=ScopeStatus.ACTIVO,revoked_at=None).all()}
     result=[]
     from backend.core.tenant.context import _set_postgres_tenant
     for tenant in sorted(candidates):
@@ -75,10 +73,9 @@ def get_report(db,ctx,report_id,ready=True):
 
 
 def report_summary(db,report):
-    house=db.query(Casa).filter_by(condominio_id=report.condominio_id,casa_id=report.reference_casa_id).one_or_none() if report.reference_casa_id else None
     return {'report_id':report.report_id,'title':report.title,'period_start':report.period_start.isoformat(),
             'period_end':report.period_end.isoformat(),'currency':report.currency,
-            'reference_casa_id':report.reference_casa_id,'reference_unit':house.numero if house else None,
+            'scope':'comun','reference_casa_id':None,'reference_unit':None,
             'created_at':report.created_at,'source_sha256':report.source_sha256}
 
 
@@ -175,8 +172,6 @@ def import_report(db,gov,actor_id,ctx,body,upload,actor_audit):
     else:
         if db.query(TreasuryReport).filter_by(condominio_id=ctx.tenant_id,source_sha256=sha).first():
             raise HTTPException(409,'Este PDF ya tiene un expediente en el residencial',headers=CACHE)
-        if body.reference_casa_id and not db.query(Casa).filter_by(condominio_id=ctx.tenant_id,casa_id=body.reference_casa_id).first():
-            denied()
         _space(db,ctx,len(data))
         db.add(TreasuryReport(report_id=report_id,condominio_id=ctx.tenant_id,reference_casa_id=body.reference_casa_id,title=body.title,
             period_start=body.period_start,period_end=body.period_end,currency=body.currency,snapshot=value,

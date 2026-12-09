@@ -1,18 +1,18 @@
 # Tesorería: conciliación dentro del portal AXS
 
-Módulo de producto con liberación inicial en el portal piloto de Servicios. La ruta `/dashboard/tesoreria` usa Clerk y se abre desde la tarjeta Tesorería del inicio y desde Servicios y recibos.
+Módulo de producto con liberación inicial en el portal piloto de Servicios. La ruta `/dashboard/tesoreria` usa Clerk y se abre desde la tarjeta Tesorería del inicio, del Panel Admin y desde Servicios y recibos.
 
 ## Alcance
 
 Reporte financiero agregado con PDF privado, transcripción validada, comparativo y observaciones. Se separan ingresos nuevos, apartados, flujo mensual y saldo acumulado. Cada observación admite notas, estados, soportes y versiones conservadas. Las validaciones financieras requieren seleccionar documentos de la misma observación; el PDF original no sirve como evidencia adicional de sí mismo.
 
-Descargas JSON, CSV y archivos autorizadas, con no-store/nosniff, SHA-256 y revalidación de acceso antes de entregar bytes. Una casa de referencia se vincula mediante el casa_id existente del mismo condominio. El reporte sigue siendo común y no genera cargos, pagos ni adeudos por vivienda. Cuotas individuales, gastos/facturas y validación fiscal quedan para entregas posteriores.
+Descargas JSON, CSV y archivos autorizadas, con no-store/nosniff, SHA-256 y revalidación de acceso antes de entregar bytes. El reporte pertenece al residencial y no se asocia a una casa de referencia ni genera cargos, pagos o adeudos por vivienda. La importación rechaza reference_casa_id con valor. Cuotas individuales, gastos/facturas y validación fiscal quedan para entregas posteriores.
 
 ## Habilitación y autorización
 
 AXS_TREASURY_ENABLED monta el backend únicamente con esquema y almacenamiento privado verificados. NEXT_PUBLIC_TREASURY_ENABLED habilita la entrada del portal. Cada condominio necesita treasury_settings.enabled, una asignación expresa treasury_access y políticas TENANT vigentes por acción.
 
-Las asignaciones consulta y conciliador no cambian roles globales. Se vinculan con un scope AUP vigente del usuario/tenant, o con membresía MSP y procedencia contractual actual. Un rol técnico o compartir vivienda no concede acceso financiero por sí solo. Revocaciones, políticas, configuración y procedencia se revalidan por operación.
+Las asignaciones consulta y conciliador no cambian roles globales. Requieren un scope AUP ADMIN_CONDOMINIO vigente del mismo usuario y residencial, además de la asignación financiera expresa. Un residente no accede a esta Tesorería común, incluso si tiene una asignación financiera por error. Un rol global o membresía MSP tampoco reemplaza la responsabilidad administrativa del residencial. La procedencia contractual de scopes administrativos delegados, revocaciones, políticas y configuración se revalidan por operación. La consulta individual del residente será una capacidad separada, limitada a su vivienda.
 
 Las cinco tablas tienen FORCE RLS y política de tenant. Configuración y asignaciones son de solo lectura para runtime; reportes y aclaraciones permiten SELECT/INSERT; documentos solo permiten pasar de pending a ready. El arranque no crea tablas de Tesorería: la migración es explícita. La bandeja CORE/outbox registra hechos y versiones sin copiar importes, notas, archivos ni contenido financiero a EVENT.
 

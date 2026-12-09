@@ -43,7 +43,7 @@ class ReportInput(Input):
     title: str = Field(min_length=5, max_length=160)
     period_start: date
     period_end: date
-    reference_casa_id: str | None = Field(default=None, max_length=100)
+    reference_casa_id: None = None
     currency: Literal['MXN', 'USD'] | None = None
     months: list[MonthInput] = Field(min_length=1, max_length=60)
     extra_observations: list[ExtraObservation] = Field(default_factory=list, max_length=20)

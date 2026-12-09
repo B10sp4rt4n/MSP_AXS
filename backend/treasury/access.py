@@ -2,9 +2,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from sqlalchemy import or_
 from backend.core.tenant.context import _set_postgres_tenant
-from backend.core.scope.provider_contract import current_contract, origin_is_current
+from backend.core.scope.provider_contract import origin_is_current
 from backend.core.security_denial import SecurityDenial
-from backend.db.core import Condominio, MSPMembership, ScopeStatus, UserTenantScope, Usuario
+from backend.db.core import AccessLevel, Condominio, ScopeStatus, UserTenantScope, Usuario
 from backend.db.gov import GovStatus, Policy, PolicyScope
 from .models import TreasuryAccess, TreasurySettings
 
@@ -39,16 +39,15 @@ def authorize(db, gov, actor_id, ctx, action='treasury.read'):
     condo = db.query(Condominio).filter_by(condominio_id=ctx.tenant_id).one_or_none()
     if not condo or db.query(Usuario.usuario_id).filter_by(usuario_id=actor_id).one_or_none() is None:
         denied()
-    if grant.origin_scope_id is not None:
-        scope = db.query(UserTenantScope).populate_existing().filter_by(id=grant.origin_scope_id,tenant_id=ctx.tenant_id,usuario_id=actor_id,estado=ScopeStatus.ACTIVO,revoked_at=None).one_or_none()
-        if not scope or not origin_is_current(db,scope,condo):
-            denied()
-    else:
-        membership = db.query(MSPMembership).populate_existing().filter_by(usuario_id=actor_id,msp_id=grant.origin_msp_id,estado='activo',revoked_at=None).one_or_none()
-        contract = current_contract(db,ctx.tenant_id)
-        if (not membership or condo.msp_id!=grant.origin_msp_id
-                or grant.origin_contract_id!=(contract.contract_id if contract else None)):
-            denied()
+    # Common Treasury is an administrative responsibility of this tenant.
+    # A resident grant, global role or provider membership cannot replace it.
+    if grant.origin_scope_id is None:
+        denied()
+    scope = db.query(UserTenantScope).populate_existing().filter_by(id=grant.origin_scope_id,
+        tenant_id=ctx.tenant_id,usuario_id=actor_id,access_level=AccessLevel.ADMIN_CONDOMINIO,
+        estado=ScopeStatus.ACTIVO,revoked_at=None).one_or_none()
+    if not scope or not origin_is_current(db,scope,condo):
+        denied()
     policies = gov.query(Policy).populate_existing().filter(Policy.ambito==PolicyScope.TENANT,
         Policy.target_tenant_id==ctx.tenant_id,Policy.accion_objetivo==action,Policy.estado==GovStatus.ACTIVO,
         Policy.valida_desde<=now.replace(tzinfo=None),or_(Policy.valida_hasta.is_(None),Policy.valida_hasta>now.replace(tzinfo=None))).all()
