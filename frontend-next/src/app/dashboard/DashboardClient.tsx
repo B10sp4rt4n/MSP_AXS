@@ -1,6 +1,7 @@
 "use client";
 
 import AxsBrand from "@/components/AxsBrand";
+import TreasuryEntry from "@/components/TreasuryEntry";
 import { useEffect, useState } from "react";
 import { UserButton, useAuth, useUser } from "@clerk/nextjs";
 import { api } from "@/lib/api";
@@ -115,6 +116,7 @@ export default function DashboardClient() {
           </div>
         )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+          {me && <TreasuryEntry />}
           {me && process.env.NEXT_PUBLIC_SERVICES_ENABLED === "true" && <DashCard title="Servicios y recibos" href="/dashboard/servicios" icon="📁" desc="Expedientes de vivienda y servicios comunes según tus accesos" />}
           {portales.map((p) => (
             <DashCard key={p.href} title={p.title} href={p.href} icon={p.icon} desc={p.desc} />
