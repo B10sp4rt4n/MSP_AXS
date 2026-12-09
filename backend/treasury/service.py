@@ -29,7 +29,8 @@ def lock(db, key):
 
 def audit(db, actor_audit, ctx, entity_id, action, **metadata):
     # Financial figures, notes, names and document bytes stay out of the ledger.
-    encolar_evento(db,ctx.tenant_id,entity_id,{**actor_audit,'entidad':'tesoreria','accion':action},
+    context={key:actor_audit[key] for key in ('identity_id','session_hash','motivo') if key in actor_audit}
+    encolar_evento(db,ctx.tenant_id,entity_id,{**context,'entidad':'tesoreria','accion':action},
         metadata={'access_id':ctx.access_id,'origin':actor_audit.get('origin','portal'),**metadata})
 
 

@@ -79,6 +79,13 @@ def rechazar_operacion(db, usuario, session_token, condominio_id, entidad_id, *,
 def publicar_evento(db_event, payload):
     """INSERT sin UPDATE; conflicto por event_uid es un reintento, no otro hecho."""
     values = {**payload, "timestamp": datetime.fromisoformat(payload["timestamp"])}
+    # The initial Treasury deployment duplicated origin outside metadata_json.
+    # Preserve the pending payload and its hash; publish only the canonical fields.
+    if "origin" in values:
+        if (values.get("entidad") != "tesoreria" or values["origin"] != "deployment_import"
+                or (values.get("metadata_json") or {}).get("origin") != values["origin"]):
+            raise ValueError("El origen del evento no coincide con sus metadatos")
+        values.pop("origin")
     expected_hash = calcular_hash_evento(
         values["event_uid"], values["identity_id"], values["session_hash"], values["tenant_id"],
         values["entidad"], values["entidad_id"], values["accion"], values["resultado"], values["timestamp"])

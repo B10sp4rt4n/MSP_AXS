@@ -111,6 +111,35 @@ def test_generic_integer_calculations_and_observations():
     assert {o['case_id'] for o in value['observations']}=={'ingresos','resultado','fondos-2026-01','saldo','cuotas','obra'}
 
 
+def test_deployment_audit_reaches_event_and_legacy_retry_is_idempotent(treasury,db_event_engine):
+    from sqlalchemy.orm import sessionmaker
+    from backend.db.event import Event
+    from backend.services.event_outbox import publicar_evento
+    t=treasury
+    service.audit(t.db,{'identity_id':'alice','session_hash':'synthetic-deployment-hash',
+        'origin':'deployment_import','motivo':'Importación ficticia'},Context('a','access-a'),
+        'synthetic-report','treasury.report.import',months=2,observations=6)
+    t.db.commit()
+    row=t.db.query(EventOutbox).one()
+    original=copy.deepcopy(row.payload)
+    assert 'origin' not in original
+    assert original['metadata_json']['origin']=='deployment_import'
+    legacy={**original,'origin':'deployment_import'}
+    factory=sessionmaker(bind=db_event_engine)
+    with factory() as event_db:
+        publicar_evento(event_db,legacy)
+        publicar_evento(event_db,original)
+        event=event_db.query(Event).one()
+        assert event.hash_evento==original['hash_evento']
+        assert event.metadata_json==original['metadata_json']
+        assert event.event_uid==row.event_uid
+    assert row.payload==original and legacy['origin']=='deployment_import'
+    with factory() as event_db,pytest.raises(ValueError):
+        publicar_evento(event_db,{**legacy,'origin':'unrecognized'})
+    with factory() as event_db,pytest.raises(ValueError):
+        publicar_evento(event_db,{**legacy,'metadata_json':{'origin':'portal'}})
+
+
 @pytest.mark.parametrize('mutation',[lambda x:x['months'].append(x['months'][0]),lambda x:x['months'][0].update(maintenance=1.5),lambda x:x['months'][0].update(expenses=-1)])
 def test_transcription_rejects_duplicates_floats_and_invalid_signs(mutation):
     value=metadata();mutation(value)
