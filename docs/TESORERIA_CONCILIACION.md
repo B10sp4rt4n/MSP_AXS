@@ -6,6 +6,10 @@ Módulo de producto con liberación inicial en el portal piloto de Servicios. La
 
 Reporte financiero agregado con PDF privado, transcripción validada, comparativo y observaciones. Se separan ingresos nuevos, apartados, flujo mensual y saldo acumulado. Cada observación admite notas, estados, soportes y versiones conservadas. Las validaciones financieras requieren seleccionar documentos de la misma observación; el PDF original no sirve como evidencia adicional de sí mismo.
 
+El comparativo mensual ofrece barras agrupadas de ingresos nuevos y egresos, una línea de cierre acumulado con referencia a cero, apartados por fondo, detalle del mes y tabla de cifras exactas. Los filtros desde/hasta actualizan gráficas, tarjetas y tabla. El cierre conserva el arrastre de la fuente; nunca se suma el saldo anterior a la barra de ingresos. Los apartados no se agregan a la barra de egresos. Las variaciones se comparan con el mes calendario anterior disponible en la fuente y no dividen entre cero.
+
+Las marcas de mes muestran observaciones aún no validadas y abren su aclaración, restableciendo la búsqueda y el filtro de estados. Las observaciones generales permanecen accesibles y un mismo caso se cuenta una sola vez. Las gráficas admiten foco, teclado y selección táctil; la tabla mantiene los importes exactos y el CSV se identifica expresamente como exportación del reporte completo. No se generan movimientos financieros ni indicadores de facturas a partir del PDF agregado.
+
 Descargas JSON, CSV y archivos autorizadas, con no-store/nosniff, SHA-256 y revalidación de acceso antes de entregar bytes. El reporte pertenece al residencial y no se asocia a una casa de referencia ni genera cargos, pagos o adeudos por vivienda. La importación rechaza reference_casa_id con valor. Cuotas individuales, gastos/facturas y validación fiscal quedan para entregas posteriores.
 
 ## Habilitación y autorización
