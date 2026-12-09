@@ -1,6 +1,7 @@
 "use client";
 
 import ListaVisitasDesplegable from "@/components/ListaVisitasDesplegable";
+import TreasuryEntry from "@/components/TreasuryEntry";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -94,6 +95,7 @@ export default function AdminClient() {
       </div>}
 
       <main className="p-4 max-w-3xl mx-auto">
+        {!loadingCondominios && !error && condominios.length > 0 && <div className="mb-4"><TreasuryEntry /></div>}
         {loadingCondominios && <p role="status" className="text-gray-400">Cargando condominios…</p>}
         {!loadingCondominios && !error && condominios.length === 0 && (
           <section role="status" className="rounded-xl border border-gray-700 bg-gray-900 p-6">

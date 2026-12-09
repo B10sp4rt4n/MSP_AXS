@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/lib/api';
 import { contextPath, servicesRequest, type ServiceContext, type ServiceAccount, type ServiceBill, type DocumentVersion } from '@/lib/services-api';
 import VinculosServicios from './VinculosServicios';
+import TreasuryEntry from './TreasuryEntry';
 import LecturaReciboCfe from './LecturaReciboCfe';
 
 const field = 'w-full rounded-lg border border-gray-600 bg-gray-900 px-3 py-2.5 text-white';
@@ -60,6 +61,7 @@ function Workspace() {
       <p className="mt-2 text-gray-400">Tus documentos, organizados por vivienda y por servicio.</p>
     </div></header>
     <main className="mx-auto max-w-5xl space-y-5 p-4 pb-12">
+      <TreasuryEntry/>
       <nav aria-label="Ámbito del servicio" className="flex flex-wrap gap-2">
         <button type="button" aria-pressed={kind === 'vivienda'} onClick={() => changeKind('vivienda')} className={kind === 'vivienda' ? button : secondary}>Mi vivienda</button>
         <button type="button" aria-pressed={kind === 'comunes'} onClick={() => changeKind('comunes')} className={kind === 'comunes' ? button : secondary}>Servicios comunes</button>

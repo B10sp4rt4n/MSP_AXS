@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test:treasury": "node --test tests/treasury-comparison.test.cjs",
     "test:roles": "node --test tests/role-access.test.cjs tests/bitacora.test.cjs tests/provider-contracts.test.cjs tests/presencia.test.cjs tests/guardia-flow.test.cjs tests/guardia-destino.test.cjs"
   },
   "dependencies": {

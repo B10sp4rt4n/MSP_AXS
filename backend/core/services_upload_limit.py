@@ -11,7 +11,7 @@ class ServicesUploadLimit:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope['type'] != 'http' or not scope.get('path', '').startswith('/servicios/'):
+        if scope['type'] != 'http' or not scope.get('path', '').startswith(('/servicios/', '/tesoreria/')):
             return await self.app(scope, receive, send)
         # Authentication/recovery middleware can return before a route executes.
         # Enforce private delivery at the outer boundary for those responses too.

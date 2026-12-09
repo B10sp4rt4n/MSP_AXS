@@ -17,6 +17,7 @@ function fixture({ role = 'GUARDIA', userId = 'clerk-guard', token = 'test-token
     const module = { exports: {} };
     cache.set(filename, module.exports);
     const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+      fileName: filename,
       compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
     }).outputText;
     const localRequire = (name) => {
@@ -26,6 +27,7 @@ function fixture({ role = 'GUARDIA', userId = 'clerk-guard', token = 'test-token
         useUser: () => ({ user: null }), UserButton: () => null,
       };
       if (name === 'next/navigation') return { redirect: url => { throw new Error(`redirect:${url}`); } };
+      if (name === './api' && filename === path.resolve(__dirname, '../src/lib/treasury-api.ts')) return localRequire('@/lib/api');
       if (name === '@/lib/api') return { api: { get: async (url, value) => {
         calls.push({ url, token: value });
         if (apiError) throw new Error('backend unavailable');

@@ -139,8 +139,9 @@ logger.info(f"🌍 CORS ACTIVADO: {_allowed_origins}")
 try:
     # ✅ Crear tablas en AUP_CORE
     from backend.services.services_schema import MIGRATED_TABLES as SERVICE_TABLES
+    from backend.treasury.schema import TABLES as TREASURY_TABLES
     Base_CORE.metadata.create_all(bind=engine_core, tables=[
-        table for table in Base_CORE.metadata.sorted_tables if table.name not in SERVICE_TABLES
+        table for table in Base_CORE.metadata.sorted_tables if table.name not in (*SERVICE_TABLES, *TREASURY_TABLES)
     ])
     logger.info("✅ AUP_CORE: Tablas verificadas/creadas")
     
@@ -213,6 +214,19 @@ if os.getenv("AXS_SERVICES_ENABLED", "false").lower() == "true":
     from backend.core.services_upload_limit import ServicesUploadLimit
     app.include_router(services_router.router)
     app.add_middleware(ServicesUploadLimit)
+
+
+# Treasury is a separate opt-in product module. No schema or grants are created at startup.
+if os.getenv("AXS_TREASURY_ENABLED", "false").lower() == "true":
+    from backend.treasury.schema import check_schema as check_treasury_schema
+    check_treasury_schema(engine_core)
+    if not os.getenv("BLOB_READ_WRITE_TOKEN"):
+        raise RuntimeError("Private treasury storage is not configured")
+    from backend.routers import treasury_router
+    from backend.core.services_upload_limit import ServicesUploadLimit
+    app.include_router(treasury_router.router)
+    if os.getenv("AXS_SERVICES_ENABLED", "false").lower() != "true":
+        app.add_middleware(ServicesUploadLimit)
 
 
 # ============================================================
