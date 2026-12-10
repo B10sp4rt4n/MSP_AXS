@@ -39,3 +39,24 @@ def validar_reglas(db, condominio_id, tipo_visita, proposito, *, entrada=False,
         inicio, fin = ventana_visita(fecha_visita)
         if not inicio <= utc_now() < fin:
             raise HTTPException(403, "La autorización está fuera de su horario de acceso")
+
+
+def validar_identificacion_entrada(db, condominio_id, visita=None):
+    """La evidencia se comprueba en CORE; nunca se acepta una marca del cliente."""
+    _, reglas = obtener_reglas(db, condominio_id, bloquear=True)
+    if not reglas.exigir_identificacion_sin_preregistro or (visita and visita.qr_token):
+        return
+    if visita is not None:
+        from backend.db.core import Evidencia
+        from backend.services.identificacion_conservacion import lookup, assert_readable
+        rows = db.query(Evidencia).filter_by(visita_id=visita.visita_id,
+            categoria="identificacion").with_for_update().all()
+        if (len(rows) == 2 and {row.sub_tipo for row in rows} == {"ine_frente", "ine_reverso"}
+                and all(row.archivo_url and row.hash_sha256
+                    and (row.metadata_json or {}).get("storage") == "vercel_blob_private"
+                    and not row.metadata_json.get("purge_status") for row in rows)
+                and rows[0].metadata_json.get("captura_id")
+                and rows[0].metadata_json.get("captura_id") == rows[1].metadata_json.get("captura_id")):
+            assert_readable(lookup(db, visita, lock=True))
+            return
+    raise HTTPException(403, "Guarda el frente y reverso de la identificación antes de confirmar la entrada sin prerregistro")

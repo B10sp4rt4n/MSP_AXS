@@ -63,6 +63,7 @@ CASES = [
     case("POST", "/condominios/{tenant}/proveedor/contratos/" + UUID + "/personal/local",
          json={"evidence_ref": "SYNTHETIC"}),
     case("POST", "/visitas/entrada/{tenant}", role="GUARDIA", json=VISIT_BODY),
+    case("POST", "/visitas/pendiente/{tenant}", role="GUARDIA", json={**VISIT_BODY, "registro_id": UUID}),
     case("POST", "/visitas/{tenant}", role="GUARDIA", json=VISIT_BODY),
     case("POST", "/visitas/", json=VISIT_BODY),
     case("GET", "/visitas/mis-visitas/{tenant}", role="RESIDENTE"),
