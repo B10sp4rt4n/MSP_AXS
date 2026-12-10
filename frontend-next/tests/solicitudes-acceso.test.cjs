@@ -22,6 +22,11 @@ test('guard hides confirmed entries even with stale decision',()=>{
 test('guard retains pending and permitted requests in the selected destination',()=>{
  for(const estado of ['pendiente','permitida']){assert.ok(render([{...base,estado}],{destinoId:'home'}).includes('Ana Pérez'));assert.ok(!render([{...base,estado}],{destinoId:'other'}).includes('Ana Pérez'));}
 });
+test('guard can open identification capture while resident decision is pending',()=>{
+ const html=render([base],{destinoId:'home'});
+ assert.ok(html.includes('Capturar identificación y revisar visita'));
+ assert.ok(!html.includes('Revisar para confirmar entrada'));
+});
 test('resident retains completed context without mutating stored request',()=>{
  const rows=[{...base,estado:'consumida',entrada_registrada:true}],before=JSON.stringify(rows),html=render(rows,{residente:true});
  assert.ok(html.includes('Ana Pérez'));assert.ok(html.includes('Entrada registrada en caseta.'));assert.equal(JSON.stringify(rows),before);

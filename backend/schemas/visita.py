@@ -1,5 +1,6 @@
 from pydantic import BaseModel, ConfigDict, field_validator, Field
 from datetime import datetime, timezone
+from uuid import UUID
 
 
 class VisitaBase(BaseModel):
@@ -15,6 +16,20 @@ class VisitaCreate(VisitaBase):
     casa_unidad: str | None = None
     destino_id: str | None = None
     destino_motivo: str | None = None
+
+
+class RegistroCasetaCreate(VisitaCreate):
+    model_config = ConfigDict(extra="forbid")
+    registro_id: UUID
+    nombre_visitante: str = Field(min_length=2, max_length=200)
+
+    @field_validator("nombre_visitante")
+    @classmethod
+    def nombre_legible(cls, value):
+        value = " ".join(value.split())
+        if len(value) < 2:
+            raise ValueError("Escribe el nombre del visitante")
+        return value
 
 
 class VisitaResponse(VisitaBase):
