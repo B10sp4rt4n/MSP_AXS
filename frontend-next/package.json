@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "test:app": "node --test tests/residente-app.test.cjs",
+    "test:app:browser": "node tests/residente-app.browser.cjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -28,3 +30,4 @@
     "typescript": "^5"
   }
 }
+

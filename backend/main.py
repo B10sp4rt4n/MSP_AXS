@@ -88,6 +88,9 @@ async def iniciar_auditoria():
     from backend.db.core.session import SessionLocal_CORE
     from backend.db.event.session import SessionLocal_EVENT
     app.state.audit_worker = asyncio.create_task(ejecutar_worker(SessionLocal_CORE, SessionLocal_EVENT))
+    from backend.services.webpush_notifications import worker as push_worker, enabled as push_enabled
+    if push_enabled():
+        app.state.push_worker = asyncio.create_task(push_worker(SessionLocal_CORE))
     from backend.services.identificacion_conservacion import worker, schema_enabled
     if schema_enabled():
         app.state.retention_worker = asyncio.create_task(worker(SessionLocal_CORE))
@@ -96,6 +99,11 @@ async def iniciar_auditoria():
 
 @app.on_event("shutdown")
 async def detener_auditoria():
+    push_task = getattr(app.state, "push_worker", None)
+    if push_task:
+        push_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await push_task
     retention_task = getattr(app.state, "retention_worker", None)
     if retention_task:
         retention_task.cancel()
@@ -141,7 +149,8 @@ try:
     from backend.services.services_schema import MIGRATED_TABLES as SERVICE_TABLES
     from backend.treasury.schema import TABLES as TREASURY_TABLES
     Base_CORE.metadata.create_all(bind=engine_core, tables=[
-        table for table in Base_CORE.metadata.sorted_tables if table.name not in (*SERVICE_TABLES, *TREASURY_TABLES)
+        table for table in Base_CORE.metadata.sorted_tables
+        if table.name not in (*SERVICE_TABLES, *TREASURY_TABLES, "webpush_subscriptions", "webpush_deliveries")
     ])
     logger.info("✅ AUP_CORE: Tablas verificadas/creadas")
     
@@ -201,6 +210,8 @@ app.include_router(meta.router)
 app.include_router(webhooks_router.router)
 from backend.routers import alexa_router
 app.include_router(alexa_router.router)
+from backend.routers import webpush_router
+app.include_router(webpush_router.router)
 
 
 # Services are opt-in. Keep imports after create_all: schema is provisioned
@@ -289,3 +300,4 @@ def health_check():
         "aup_blocks_active": True,
         "version": "3.0.0-aup-gov"
     }
+
