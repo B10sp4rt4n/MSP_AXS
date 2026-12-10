@@ -24,6 +24,7 @@ Los nombres en notificaciones requieren selección expresa. El permiso del naveg
    - `AXS_WEB_PUSH_VAPID_PRIVATE_KEY`: clave privada DER codificada según pywebpush, o ruta a PEM.
    - `AXS_WEB_PUSH_VAPID_SUBJECT`: contacto válido `mailto:` o URL HTTPS.
    - `AXS_WEB_PUSH_CONDOMINIOS`: identificadores reales permitidos, separados por comas.
+   - `AXS_WEB_PUSH_CASAS`: identificadores de viviendas permitidas durante el piloto; al configurarlo, ninguna otra vivienda puede activar avisos ni recibir los pendientes.
    - `AXS_WEB_PUSH_ENABLED=true`, después de migración y configuración.
 4. Reiniciar backend para iniciar el worker. Las variables VAPID no se incorporan al bundle: la clave pública se consulta con sesión y permisos.
 5. Instalar AXS, iniciar sesión como residente y activar avisos desde Mi vivienda. En iPhone usar la app agregada a pantalla de inicio.

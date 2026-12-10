@@ -27,14 +27,14 @@ class Subscribe(BaseModel):
 @router.get("/configuracion")
 def configuration(db: Session = Depends(get_core_db), user: Usuario = Depends(get_current_user)):
     push.authorized_resident(db, user)
-    active = push.enabled(user.condominio_id)
+    active = push.enabled(user.condominio_id, user.casa_id)
     return {"enabled": active, "public_key": os.getenv("AXS_WEB_PUSH_VAPID_PUBLIC_KEY") if active else None}
 
 
 @router.post("/suscripciones")
 def subscribe(data: Subscribe, request: Request, db: Session = Depends(get_core_db), user: Usuario = Depends(get_current_user)):
     push.authorized_resident(db, user)
-    if not push.enabled(user.condominio_id):
+    if not push.enabled(user.condominio_id, user.casa_id):
         raise HTTPException(409, "Los avisos aún no están habilitados para este residencial")
     return push.subscribe(db, user, data.subscription, data.include_name, auditoria=contexto_evento(
         user, request.headers.get("Authorization", ""), entidad="webpush", accion="autorizar", motivo="Avisos activados con consentimiento"))

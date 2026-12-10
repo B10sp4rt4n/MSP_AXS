@@ -206,3 +206,16 @@ def test_audit_hook_enqueues_committed_manual_movement(db_session, pilot):
         auditoria=contexto_evento(pilot.user,"synthetic"))
     assert visit.entrada_registrada_en
     assert db_session.query(WebPushDelivery).filter_by(visita_id=visit.visita_id).count() == 1
+
+
+def test_house_allowlist_blocks_activation_and_pending_deliveries(client, db_session, pilot, monkeypatch):
+    register(db_session, pilot); movement(db_session, pilot)
+    monkeypatch.setenv("AXS_WEB_PUSH_CASAS", "another-house")
+    assert client.get("/notificaciones/configuracion",headers=pilot.headers).json()["enabled"] is False
+    response=client.post("/notificaciones/suscripciones",headers=pilot.headers,json={"subscription":pilot.subscription,"consent":True})
+    assert response.status_code == 409
+    sent=[]
+    push.deliver_pending(db_session,pilot.user.condominio_id,sender=lambda *args:sent.append(args))
+    assert not sent and db_session.query(WebPushDelivery).one().status == "revoked"
+    monkeypatch.setenv("AXS_WEB_PUSH_CASAS",pilot.house.casa_id)
+    assert client.get("/notificaciones/configuracion",headers=pilot.headers).json()["enabled"] is True

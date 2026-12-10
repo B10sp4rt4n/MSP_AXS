@@ -27,12 +27,14 @@ def pilot_tenants():
     return {value.strip() for value in os.getenv("AXS_WEB_PUSH_CONDOMINIOS", "").split(",") if value.strip()}
 
 
-def enabled(tenant=None):
+def enabled(tenant=None, house=None):
+    houses = {value.strip() for value in os.getenv("AXS_WEB_PUSH_CASAS", "").split(",") if value.strip()}
     return bool(os.getenv("AXS_WEB_PUSH_ENABLED", "").lower() == "true"
                 and os.getenv("AXS_WEB_PUSH_VAPID_PUBLIC_KEY")
                 and os.getenv("AXS_WEB_PUSH_VAPID_PRIVATE_KEY")
                 and os.getenv("AXS_WEB_PUSH_VAPID_SUBJECT", "").startswith(("mailto:", "https://"))
-                and pilot_tenants() and (tenant is None or tenant in pilot_tenants()))
+                and pilot_tenants() and (tenant is None or tenant in pilot_tenants())
+                and (house is None or not houses or house in houses))
 
 
 def endpoint_key(endpoint):
@@ -142,7 +144,7 @@ def enqueue_movement(db, visita):
 
 
 def try_enqueue(db, visita):
-    if not enabled(visita.condominio_id):
+    if not enabled(visita.condominio_id, visita.destino_id):
         return
     try:
         with db.begin_nested():
@@ -180,6 +182,9 @@ def deliver_pending(db, tenant, *, now=None, sender=send, limit=10):
     accepted = 0
     for row in rows:
         now = fixed_now or datetime.utcnow()
+        if not enabled(tenant, row.casa_id):
+            row.status = "revoked"
+            continue
         if row.expires_at <= now:
             row.status = "expired"
             continue
