@@ -29,6 +29,7 @@ jobs:
     - run: node tests/multiple-residents.browser.cjs
     - run: node tests/onboarding.browser.cjs
     - run: node tests/guardia-flow.browser.cjs
+    - run: node tests/caseta-sin-preregistro.browser.cjs
     - run: node tests/solicitudes-acceso.browser.cjs
     - run: node tests/muse-vinculacion.browser.cjs
     - run: node tests/identity-profile.browser.cjs

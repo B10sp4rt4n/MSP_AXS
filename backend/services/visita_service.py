@@ -4,10 +4,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from datetime import datetime, timedelta
 from typing import Any, Optional
 import uuid
+import hashlib
+import json
 
 from backend.db.core import Visita, Evidencia, Casa
 from backend.services.event_outbox import encolar_visita
-from backend.services.reglas_acceso import validar_reglas, obtener_reglas
+from backend.services.reglas_acceso import validar_reglas, obtener_reglas, validar_identificacion_entrada
 from fastapi import HTTPException
 from ..utils.hash_tools import calcular_hash_sha256
 from ..utils.file_storage import guardar_archivo
@@ -24,10 +26,12 @@ def generar_visita_id() -> str:
 # ---------------------------------------------------------
 # Crear visita (ADMIN_CONDOMINIO)
 # ---------------------------------------------------------
-def crear_visita(db: Session, data: Any, condominio_id: str, casa_unidad: Optional[str] = None, *, entrada_inmediata: bool = False, destino: dict | None = None, auditoria: dict | None = None, autorizador_id: str | None = None) -> Visita:
+def crear_visita(db: Session, data: Any, condominio_id: str, casa_unidad: Optional[str] = None, *, entrada_inmediata: bool = False, destino: dict | None = None, auditoria: dict | None = None, autorizador_id: str | None = None, registro_caseta: tuple[str, str] | None = None) -> Visita:
     proposito = (getattr(data, "proposito", None) or "").strip() or None
     validar_reglas(db, condominio_id, data.tipo_visita, proposito, entrada=entrada_inmediata)
-    visita_id = generar_visita_id()
+    if entrada_inmediata:
+        validar_identificacion_entrada(db, condominio_id)
+    visita_id = registro_caseta[0] if registro_caseta else generar_visita_id()
     visita = Visita(
         visita_id=visita_id,
         condominio_id=condominio_id,
@@ -44,6 +48,11 @@ def crear_visita(db: Session, data: Any, condominio_id: str, casa_unidad: Option
     )
     try:
         db.add(visita)
+        if registro_caseta:
+            db.flush()
+            db.add(Evidencia(evidencia_id=str(uuid.uuid4()), visita_id=visita_id,
+                categoria="registro_caseta", sub_tipo="solicitud", archivo_url="", hash_sha256="",
+                metadata_json={"fingerprint": registro_caseta[1]}))
         placa = (getattr(data, "placa", None) or "").strip()
         if placa:
             db.flush()
@@ -59,6 +68,28 @@ def crear_visita(db: Session, data: Any, condominio_id: str, casa_unidad: Option
         db.rollback()
         raise
     return visita
+
+
+def crear_pendiente_caseta(db, data, condominio_id, *, casa_unidad, destino, auditoria):
+    # El bloqueo del condominio serializa también solicitudes concurrentes con el
+    # mismo UUID. El fingerprint impide reutilizar ese UUID con otro cuerpo.
+    obtener_reglas(db, condominio_id, bloquear=True)
+    visita_id = "CAS-" + data.registro_id.hex
+    fingerprint = hashlib.sha256(json.dumps(data.model_dump(mode="json"), sort_keys=True).encode()).hexdigest()
+    existing = db.query(Visita).filter_by(visita_id=visita_id, condominio_id=condominio_id).one_or_none()
+    if existing:
+        receipt = db.query(Evidencia).filter_by(visita_id=visita_id, categoria="registro_caseta").one_or_none()
+        if not receipt or (receipt.metadata_json or {}).get("fingerprint") != fingerprint:
+            raise HTTPException(409, "El registro ya existe con otros datos; recupera la visita")
+        return adjuntar_placas(db, [existing], condominio_id)[0]
+    from backend.services.solicitudes_acceso import normalizar
+    matches = [row for row in db.query(Visita).filter(Visita.condominio_id == condominio_id,
+        Visita.estado.in_(["pendiente", "activa", "entrada_registrada"])).all()
+        if normalizar(row.nombre_visitante) == normalizar(data.nombre_visitante)]
+    if matches:
+        raise HTTPException(409, "Ya existe una visita pendiente o con entrada para esta persona y destino. Recupérala en caseta")
+    return crear_visita(db, data, condominio_id, casa_unidad,
+        destino=destino, auditoria=auditoria, registro_caseta=(visita_id, fingerprint))
 
 
 # ---------------------------------------------------------
@@ -114,6 +145,7 @@ def registrar_entrada(db: Session, visita_id: str, *, qr_token: str | None = Non
         raise HTTPException(404, "Visita no encontrada")
     obtener_reglas(db, visita.condominio_id, bloquear=True)
     db.refresh(visita)
+    validar_identificacion_entrada(db, visita.condominio_id, visita)
     validar_reglas(db, visita.condominio_id, visita.tipo_visita, visita.proposito,
                    entrada=True, autorizada_por=visita.autorizada_por, autorizada_en=visita.autorizada_en,
                    fecha_visita=visita.vigencia)
