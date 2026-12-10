@@ -418,6 +418,65 @@ class EventOutbox(Base_CORE):
     __table_args__ = (Index("ix_event_outbox_pending", "condominio_id", "delivered_at", "next_attempt_at"),)
 
 
+class MuseBinding(Base_CORE):
+    """A time-limited, verified resident/channel binding; never a phone number."""
+    __tablename__ = "muse_bindings"
+    binding_id = Column(String, primary_key=True)
+    condominio_id = Column(String, ForeignKey("condominios_exo.condominio_id"), nullable=False)
+    casa_id = Column(String, ForeignKey("casas.casa_id"), nullable=False)
+    usuario_id = Column(String, ForeignKey("usuarios.usuario_id"), nullable=False)
+    consented_at = Column(DateTime, nullable=False)
+    verified_at = Column(DateTime, nullable=False)
+    starts_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    revoked_at = Column(DateTime, nullable=True)
+    __table_args__ = (
+        UniqueConstraint("binding_id", "condominio_id", name="uq_muse_binding_tenant"),
+        UniqueConstraint("condominio_id", "usuario_id", "casa_id", name="uq_muse_binding_resident_home"),
+    )
+
+
+class MusePairing(Base_CORE):
+    """One expiring challenge for the authenticated resident; no raw code."""
+    __tablename__ = "muse_pairings"
+    pairing_id = Column(String, primary_key=True)
+    condominio_id = Column(String, ForeignKey("condominios_exo.condominio_id"), nullable=False)
+    casa_id = Column(String, ForeignKey("casas.casa_id"), nullable=False)
+    usuario_id = Column(String, ForeignKey("usuarios.usuario_id"), nullable=False)
+    code_hash = Column(String, nullable=False)
+    created_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    attempts = Column(Integer, nullable=False, default=0)
+    status = Column(String, nullable=False, default="awaiting")
+    __table_args__ = (
+        UniqueConstraint("condominio_id", "usuario_id", "casa_id", name="uq_muse_pairing_resident_home"),
+    )
+
+
+class MuseNotice(Base_CORE):
+    """Separate notification queue; EVENT delivery is not WhatsApp delivery."""
+    __tablename__ = "muse_notices"
+    notice_id = Column(String, primary_key=True)
+    condominio_id = Column(String, ForeignKey("condominios_exo.condominio_id"), nullable=False)
+    binding_id = Column(String, nullable=False)
+    event_uid = Column(String, ForeignKey("event_outbox.event_uid"), nullable=False)
+    created_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    status = Column(String, nullable=False, default="queued")
+    attempts = Column(Integer, nullable=False, default=0)
+    next_attempt_at = Column(DateTime, nullable=False)
+    attempted_at = Column(DateTime, nullable=True)
+    published_at = Column(DateTime, nullable=True)
+    published_commit = Column(String, nullable=True)
+    error_code = Column(String, nullable=True)
+    __table_args__ = (
+        ForeignKeyConstraint(["binding_id", "condominio_id"],
+                             ["muse_bindings.binding_id", "muse_bindings.condominio_id"]),
+        UniqueConstraint("binding_id", "event_uid", name="uq_muse_notice_binding_event"),
+        Index("ix_muse_notices_pending", "condominio_id", "binding_id", "status", "created_at"),
+    )
+
+
 class SecurityOutbox(Base_CORE):
     """Auditoría global de sesión/alcance: deliberadamente sin FK de condominio."""
     __tablename__ = "security_outbox"

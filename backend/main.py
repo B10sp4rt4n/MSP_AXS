@@ -97,11 +97,20 @@ async def iniciar_auditoria():
     from backend.services.identificacion_conservacion import worker, schema_enabled
     if schema_enabled():
         app.state.retention_worker = asyncio.create_task(worker(SessionLocal_CORE))
+    from backend.services.muse_event_source import configured_tenants, run_worker
+    muse_tenants = configured_tenants()
+    if muse_tenants:
+        app.state.muse_source_worker = asyncio.create_task(run_worker(SessionLocal_CORE, muse_tenants))
     logger.info("Auditoría durable de visitas y seguridad: worker iniciado")
 
 
 @app.on_event("shutdown")
 async def detener_auditoria():
+    muse_task = getattr(app.state, "muse_source_worker", None)
+    if muse_task:
+        muse_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await muse_task
     retention_task = getattr(app.state, "retention_worker", None)
     if retention_task:
         retention_task.cancel()
@@ -150,17 +159,17 @@ if os.getenv("AXS_CORPORATE_SANDBOX_ONLY", "").lower() != "true":
 
         run_gate(engine_core)
     try:
-        # ✅ Crear tablas en AUP_CORE
-        Base_CORE.metadata.create_all(bind=engine_core)
-        logger.info("✅ AUP_CORE: Tablas verificadas/creadas")
+        from .db.startup import bootstrap_local_schema
 
-        # ✅ Crear tablas en AUP_EVENT
-        Base_EVENT.metadata.create_all(bind=engine_event)
-        logger.info("✅ AUP_EVENT: Tablas verificadas/creadas")
-
-        # ✅ Crear tablas en AUP_GOV
-        Base_GOV.metadata.create_all(bind=engine_gov)
-        logger.info("✅ AUP_GOV: Tablas verificadas/creadas")
+        for domain, base, engine in (
+            ("CORE", Base_CORE, engine_core),
+            ("EVENT", Base_EVENT, engine_event),
+            ("GOV", Base_GOV, engine_gov),
+        ):
+            if bootstrap_local_schema(base, engine):
+                logger.info("%s: esquema local SQLite preparado", domain)
+            else:
+                logger.info("%s: esquema administrado mediante migraciones; sin DDL de arranque", domain)
 
     except Exception as exc:
         logger.warning("⚠ No se pudieron crear/verificar todas las tablas", exc_info=exc)
@@ -216,6 +225,8 @@ app.include_router(meta.router)
 app.include_router(webhooks_router.router)
 from backend.routers import alexa_router
 app.include_router(alexa_router.router)
+from backend.routers import muse_pairing_router
+app.include_router(muse_pairing_router.router)
 
 
 # ============================================================
