@@ -28,7 +28,7 @@ from backend.core.scope.msp_boundary import require_visita, authorized_tenant_co
 from backend.services import visita_service
 from backend.services.alexa_notifications import programar_aviso
 from backend.services.event_outbox import contexto_evento, rechazar_operacion
-from backend.schemas.visita import VisitaCreate, VisitaResponse
+from backend.schemas.visita import VisitaCreate, VisitaResponse, RegistroCasetaCreate
 from backend.schemas.reglas_acceso import AutorizarVisita
 from backend.services.reglas_acceso import validar_reglas, obtener_reglas
 from datetime import datetime
@@ -37,6 +37,28 @@ from datetime import datetime
 from backend.core.security import verificar_rol
 
 router = APIRouter(prefix="/visitas", tags=["Visitas"])
+
+
+@router.post("/pendiente/{condominio_id}", response_model=VisitaResponse)
+def registrar_pendiente_caseta(condominio_id: str, data: RegistroCasetaCreate, request: Request,
+    db: Session = Depends(get_core_db), current_user: Usuario = Depends(get_current_user),
+    db_gov: Session = Depends(get_gov_db),
+    _tenant: str = Depends(authorized_tenant_context(AccessLevel.GUARDIA))):
+    verificar_rol(current_user, ["GUARDIA", "MSP_ADMIN", "ADMIN_CONDOMINIO"])
+    if data.condominio_id != condominio_id:
+        raise HTTPException(400, "El condominio del cuerpo no coincide con la ruta")
+    token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+    label, destino = visita_service.resolver_destino(db, condominio_id,
+        destino_id=data.destino_id, casa_unidad=data.casa_unidad, motivo=data.destino_motivo)
+    permitido, motivo = puede_ejecutar_accion(db=db, db_gov=db_gov, usuario=current_user,
+        session_token=token, accion="crear_visita", tenant_id=condominio_id,
+        metadata={"canal": "caseta_pendiente"})
+    if not permitido:
+        rechazar_operacion(db, current_user, token, condominio_id, "pending",
+            detail=f"Gobierno denegó: {motivo}", status_code=403, accion="crear")
+    return visita_service.crear_pendiente_caseta(db, data, condominio_id,
+        casa_unidad=label, destino=destino, auditoria=contexto_evento(current_user, token,
+            accion="crear", motivo="Visita pendiente registrada en caseta, sin autorizar ni registrar entrada"))
 
 
 # ═══════════════════════════════════════════════════════════════════════════
