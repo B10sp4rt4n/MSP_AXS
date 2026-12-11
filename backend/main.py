@@ -138,7 +138,10 @@ logger.info(f"🌍 CORS ACTIVADO: {_allowed_origins}")
 
 try:
     # ✅ Crear tablas en AUP_CORE
-    Base_CORE.metadata.create_all(bind=engine_core)
+    from backend.services.services_schema import TABLES as SERVICE_TABLES
+    Base_CORE.metadata.create_all(bind=engine_core, tables=[
+        table for table in Base_CORE.metadata.sorted_tables if table.name not in SERVICE_TABLES
+    ])
     logger.info("✅ AUP_CORE: Tablas verificadas/creadas")
     
     # ✅ Crear tablas en AUP_EVENT
@@ -197,6 +200,19 @@ app.include_router(meta.router)
 app.include_router(webhooks_router.router)
 from backend.routers import alexa_router
 app.include_router(alexa_router.router)
+
+
+# Services are opt-in. Keep imports after create_all: schema is provisioned
+# only by explicit owner migrations, never by startup metadata creation.
+if os.getenv("AXS_SERVICES_ENABLED", "false").lower() == "true":
+    from backend.services.services_schema import check_schema
+    check_schema(engine_core)
+    if not os.getenv("BLOB_READ_WRITE_TOKEN"):
+        raise RuntimeError("Private services storage is not configured")
+    from backend.routers import services_router
+    from backend.core.services_upload_limit import ServicesUploadLimit
+    app.include_router(services_router.router)
+    app.add_middleware(ServicesUploadLimit)
 
 
 # ============================================================
