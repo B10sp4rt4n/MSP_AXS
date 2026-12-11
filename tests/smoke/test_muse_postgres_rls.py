@@ -15,8 +15,9 @@ from backend.core.tenant.context import _set_postgres_tenant
 from backend.db.core import (AccessLevel, Base_CORE, Casa, Condominio, EventOutbox, MSP,
     MuseBinding, MuseNotice, MusePairing, ScopeStatus, UserTenantScope, Usuario, Visita)
 from backend.services.event_outbox import contexto_evento, encolar_visita
-from backend.services.muse_dispatch import publish_one
+from backend.services.muse_dispatch import publish_one, reconcile_one
 from backend.services.muse_event_source import collect, prepare_notice
+from backend.services.muse_github_publisher import PublicationMatch
 
 
 @pytest.mark.integration
@@ -144,6 +145,42 @@ def test_muse_migration_tenant_isolation_and_exclusive_claim(monkeypatch):
             finally:
                 release.set()
             assert first.result(timeout=20) == "published"
+
+        # The lost-PUT-reply reconciliation lease must also survive the
+        # transaction boundary and exclude a second PostgreSQL worker.
+        with factory() as db:
+            _set_postgres_tenant(db, "a")
+            notice = db.query(MuseNotice).one()
+            notice.status = "uncertain"
+            notice.attempted_at = datetime.utcnow()
+            notice.next_attempt_at = datetime.utcnow() - timedelta(seconds=1)
+            notice.published_at = notice.published_commit = None
+            db.commit()
+        reconciling, finish = Event(), Event()
+        class ReadOnlyHistory:
+            def find_publication(self, event_id, *, since):
+                reconciling.set()
+                assert finish.wait(15)
+                return PublicationMatch("b" * 40, datetime.utcnow())
+        def first_reconciler():
+            with factory() as db:
+                return reconcile_one(db, "a", "binding-a", ReadOnlyHistory())
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(first_reconciler)
+            try:
+                assert reconciling.wait(15)
+                with factory() as second:
+                    assert reconcile_one(second, "a", "binding-a", ReadOnlyHistory()) == "idle"
+                with factory() as other:
+                    assert reconcile_one(other, "b", "binding-a", ReadOnlyHistory()) == "idle"
+            finally:
+                finish.set()
+            assert first.result(timeout=20) == "published"
+        with factory() as db:
+            _set_postgres_tenant(db, "a")
+            notice = db.query(MuseNotice).one()
+            assert notice.published_commit == "b" * 40
+            assert notice.error_code == "reconciled_from_history"
     finally:
         release.set()
         with engine.begin() as conn:
