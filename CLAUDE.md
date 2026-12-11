@@ -5,6 +5,14 @@ colaborador nuevo) sin depender de la memoria de una sesión o de un Codespace
 específico. Si algo relevante cambia, se actualiza este archivo **antes** de
 cerrar la tarea (ver regla al final).
 
+## Retoma de Servicios y recibos — 2026-12-07
+
+Guía vigente para retomar el ensayo S2: `docs/SERVICIOS_RETOMA_20261207.md`.
+Se verificaron salud HTTP, servicios dedicados y configuración de acceso en
+Neon/GOV; sigue pendiente la prueba interactiva Clerk y de las pantallas con
+Salvador. El ensayo y las revisiones desplegadas conservan su estado del 30-nov;
+esta preparación añade documentación y no libera ni modifica producción.
+
 ## Qué es esto
 
 AX-S MSP: sistema de control de acceso para condominios/fraccionamientos,
@@ -373,3 +381,44 @@ Formato: `fecha — decisión — motivo`.
 - GET /condominios/ añade total_residentes: identidades con rol RESIDENTE asignadas al condominio, con o sin vivienda; no equivale a usuarios activos ni incorporaciones completadas.
 - Panel MSP consume ese total, sin inferir personas desde viviendas. Backend anterior sin el campo muestra —.
 - No requiere migración. Preparación independiente de PR #63/#64; no activa Alexa ni analytics.
+
+## Servicios y recibos AUP S1 — 30-nov-2026
+
+- Preparados esquema aditivo y autorización por expediente: relaciones
+  temporales con vivienda, custodia particular, concesiones por acción/propósito
+  y revalidación de scope, procedencia contractual y política TENANT versionada.
+  La jerarquía de caseta no concede lectura documental privada.
+- Modelos en `backend/db/core/service_models.py`, sin import desde el arranque
+  ni export desde `backend.db.core`: evita auto-crear tablas sin FORCE RLS.
+  Migración `migrations/20261130_services_s1.sql`, runtime SELECT solamente;
+  módulo deshabilitado por defecto. No aplicada a bases reales.
+- S1 no monta rutas ni UI, no guarda archivos ni implementa pagos o publicación.
+  Antes de APIs de escritura/lectura documental deben integrarse auditoría
+  transaccional y validación por documento/versión. Contrato y límites:
+  `docs/SERVICIOS_AUP_S1.md`.
+- Pruebas locales SQLite y gate PostgreSQL dedicados; PostgreSQL local no
+  pudo arrancar por bloqueo de sockets. No atribuir aprobación de RLS a SQLite.
+
+## Servicios y recibos AUP S2 — 30-nov-2026
+
+- Implementados API y pantallas Mi vivienda / Servicios comunes para expedientes,
+  recibos y archivos privados PDF/JPEG/PNG con historial de versiones. El ámbito
+  se reconstruye desde la sesión y relaciones vigentes; las descargas revalidan
+  permisos después de recuperar los bytes y comprueban SHA-256/tamaño.
+- Nuevas intenciones durables de carga, cuota por condominio, recuperación de
+  respuestas perdidas, control concurrente de versión y limpieza explícita de
+  cargas no asociadas. Registro y evento de éxito se confirman juntos en CORE.
+- Validación/revocación de relaciones exige scope exacto de administrador,
+  Authority FIRST_TIER del condominio y política versionada. La historia no se
+  reasigna a ocupantes nuevos y no hay acceso privado por rol técnico.
+- Migración aditiva `migrations/20261130_services_s2.sql`, posterior a S1, con
+  FORCE RLS, grants por columna y triggers de transición. El arranque excluye
+  siempre las ocho tablas de servicios de create_all. API y acceso de Inicio
+  requieren banderas explícitas, desactivadas por defecto. Ninguna migración,
+  relación real o despliegue se modificó durante esta preparación.
+- Contrato, activación y límites en `docs/SERVICIOS_RECIBOS_S2.md`. Las pruebas
+  conectadas de CI usan PostgreSQL y HTTP reales, Clerk/Blob sintéticos. No
+  sustituye la aceptación integrada del sandbox con Clerk y Blob privados reales.
+
+- Servicios S2 sandbox (30-nov-2026): ensayar en servicios Railway dedicados axs-services-backend/frontend y rama Neon axs-services-s2-20261130, separados del sandbox ARCO. El guard frontend check-services-development.cjs exige API exacta, claves Clerk test y bandera explícita. No cambia el guard del sandbox previo.
+- Servicios S2: ServicesUploadLimit fuerza no-store/nosniff en el límite ASGI exterior, también para rechazos tempranos de sesión/recuperación. Ensayo desplegado detectó cabecera ausente en AUPSessionGuard; regresión con guard real verifica 401 y fallo de auditoría 503.
