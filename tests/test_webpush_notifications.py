@@ -245,6 +245,7 @@ def test_live_history_endpoint_reads_caseta_without_copying_visits(client, db_se
     monkeypatch.setattr(live_pilot, "read_source", lambda: [remote_visit(pilot)])
     response = client.get(f"/visitas/movimientos-residente/{pilot.user.condominio_id}", headers=pilot.headers)
     assert response.status_code == 200, response.text
+    assert "no-store" in response.headers.get("cache-control", "")
     assert response.json()[0]["nombre_visitante"] == "Caseta operativa"
     assert response.json()[0]["entrada_registrada_en"].endswith("Z")
     assert db_session.query(Visita).count() == 0

@@ -5,7 +5,7 @@ Las operaciones por ID usan require_visita y restringen vivienda del residente.
 La creación canónica y legacy comparten gobierno y registro EVENT.
 """
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from backend.core.security_denial import SecurityDenial
 from sqlalchemy.orm import Session
 from typing import List
@@ -162,10 +162,12 @@ def crear_visita_legacy(
 @router.get("/movimientos-residente/{condominio_id}", response_model=List[VisitaResponse])
 def movimientos_residente(
     condominio_id: str,
+    response: Response,
     db: Session = Depends(get_core_db),
     current_user: Usuario = Depends(get_current_user),
     _tenant: str = Depends(authorized_tenant_context(AccessLevel.RESIDENTE)),
 ):
+    response.headers["Cache-Control"] = "private, no-store"
     from backend.services.resident_live_history import history
     if current_user.rol == "RESIDENTE" and condominio_id != current_user.condominio_id:
         raise SecurityDenial(403, "No autorizado para esta vivienda", reason="RESIDENCE_DENIED")

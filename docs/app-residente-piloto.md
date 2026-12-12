@@ -85,7 +85,8 @@ Aplicar `migrations/20261211_resident_p36_history.sql` solo como propietario en
 CORE de producción; crear el rol Neon read_only únicamente sobre el esquema
 nuevo y establecer `default_transaction_read_only=on`. Configurar exclusivamente
 en el backend móvil `AXS_RESIDENT_LIVE_HISTORY_ENABLED=true` y la variable
-sellada de conexión `AXS_RESIDENT_HISTORY_DATABASE_URL` (psycopg2). El despliegue
+privada de conexión `AXS_RESIDENT_HISTORY_DATABASE_URL` (psycopg2, endpoint directo
+sin `-pooler`, con pool acotado en la aplicación). El despliegue
 comprueba endpoint/rol/base exactos y permisos mínimos mediante
 `python -m backend.services.resident_live_history`.
 

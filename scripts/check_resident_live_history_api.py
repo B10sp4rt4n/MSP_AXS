@@ -30,8 +30,10 @@ def main():
         raise RuntimeError("Resident history must require authentication")
     token = create_access_token(RESIDENT, "RESIDENTE")
     response = client.get(path, headers={"Authorization": "Bearer " + token})
-    if response.status_code != 200 or "no-store" not in response.headers.get("cache-control", ""):
-        raise RuntimeError("Authenticated operational history failed")
+    if response.status_code != 200:
+        raise RuntimeError(f"Authenticated operational history HTTP {response.status_code}")
+    if "no-store" not in response.headers.get("cache-control", ""):
+        raise RuntimeError("Operational history must not be cached")
     rows = response.json()
     entries = sum(bool(v["entrada_registrada_en"]) for v in rows)
     exits = sum(bool(v["salida_registrada_en"]) for v in rows)
@@ -47,5 +49,6 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as error:
-        print("Resident live API acceptance failed: " + type(error).__name__, file=sys.stderr)
+        detail = str(error) if isinstance(error, RuntimeError) else type(error).__name__
+        print("Resident live API acceptance failed: " + detail, file=sys.stderr)
         raise SystemExit(1)
