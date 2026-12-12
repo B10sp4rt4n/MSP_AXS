@@ -1,0 +1,41 @@
+name: Resident operational gateway
+on:
+  pull_request:
+    paths:
+      - 'backend/resident_gateway.py'
+      - 'scripts/check_resident_gateway.py'
+      - 'tests/test_resident_gateway*'
+      - 'migrations/20261212_resident_gateway_operations.sql'
+      - '.github/workflows/resident-gateway.yml'
+  workflow_dispatch:
+jobs:
+  gateway:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Disposable PostgreSQL without RLS bypass
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE axs_gateway_ci LOGIN PASSWORD 'ci-only' NOSUPERUSER NOBYPASSRLS"
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE axs_gateway_ci OWNER axs_gateway_ci"
+      - run: python -m pytest tests/test_resident_gateway.py tests/test_resident_gateway_postgres.py tests/test_reglas_acceso.py tests/test_destinos_visitas.py --no-cov -q
+        env:
+          TESTING: '1'
+          AXS_GATEWAY_TEST_POSTGRES_URL: postgresql+psycopg://axs_gateway_ci:ci-only@localhost:5432/axs_gateway_ci
