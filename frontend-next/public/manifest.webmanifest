@@ -1,7 +1,11 @@
 {
   "name": "AXS · Control de Acceso",
   "short_name": "AXS",
-  "start_url": "/dashboard",
+  "id": "/dashboard",
+  "description": "Invita visitas y consulta entradas y salidas de tu vivienda.",
+  "lang": "es-MX",
+  "scope": "/",
+  "start_url": "/dashboard/residente",
   "display": "standalone",
   "background_color": "#8B2CFF",
   "theme_color": "#8B2CFF",

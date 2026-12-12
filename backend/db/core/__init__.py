@@ -6,6 +6,7 @@ Exporta modelos, engine y session para AUP_CORE.
 
 from .engine import engine_core, Base_CORE
 from .session import SessionLocal_CORE, get_core_db
+from .webpush_models import WebPushSubscription, WebPushDelivery
 from .models import (
     AlexaAccount,
     SolicitudAcceso,
@@ -53,3 +54,4 @@ __all__ = [
     "SecurityOutbox",
     "IdentityRetention",
 ]
+

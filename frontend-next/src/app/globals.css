@@ -24,3 +24,9 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* Keep privacy links reachable above the resident app's fixed navigation. */
+body:has([data-resident-app]) footer {
+  padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+}
+

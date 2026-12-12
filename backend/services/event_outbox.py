@@ -50,7 +50,10 @@ def encolar_visita(db, visita, contexto):
         "casa_unidad": visita.casa_unidad,
         "entrada_registrada_en": visita.entrada_registrada_en.isoformat() if visita.entrada_registrada_en else None,
         "salida_registrada_en": visita.salida_registrada_en.isoformat() if visita.salida_registrada_en else None}
-    return encolar_evento(db, visita.condominio_id, visita.visita_id, contexto, metadata=metadata)
+    uid = encolar_evento(db, visita.condominio_id, visita.visita_id, contexto, metadata=metadata)
+    from backend.services.webpush_notifications import try_enqueue
+    try_enqueue(db, visita)
+    return uid
 
 
 def rechazar_operacion(db, usuario, session_token, condominio_id, entidad_id, *, detail,
@@ -164,3 +167,4 @@ async def ejecutar_worker(core_factory, event_factory):
         except Exception as exc:
             logger.warning("Worker de auditoría pendiente (%s)", type(exc).__name__)
         await asyncio.sleep(15)
+
