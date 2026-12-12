@@ -201,7 +201,17 @@ def deliver_pending(db, tenant, *, now=None, sender=send, limit=10):
                 raise
             row.status = "revoked"
             continue
-        visita = db.query(Visita).filter_by(visita_id=row.visita_id, condominio_id=tenant, destino_id=row.casa_id, destino_tipo="vivienda").first()
+        from backend.services.resident_live_history import history, selected
+        if selected(user):
+            try:
+                visita = next((v for v in history(db, user) if v.visita_id == row.visita_id), None)
+            except HTTPException as exc:
+                if exc.status_code != 403:
+                    raise
+                row.status = "revoked"
+                continue
+        else:
+            visita = db.query(Visita).filter_by(visita_id=row.visita_id, condominio_id=tenant, destino_id=row.casa_id, destino_tipo="vivienda").first()
         if not visita:
             row.status = "revoked"
             continue
@@ -235,6 +245,13 @@ def delivery_cycle(core_factory):
     from backend.core.recovery_gate import recovery_allowed
     if not enabled() or not recovery_allowed(core_factory=core_factory):
         return
+    if os.getenv("AXS_RESIDENT_LIVE_HISTORY_ENABLED", "").lower() == "true":
+        from backend.services.resident_live_history import enqueue_recent
+        try:
+            with core_factory() as db:
+                enqueue_recent(db)
+        except Exception as exc:
+            logger.warning("Bitácora operativa pendiente de consulta (%s)", type(exc).__name__)
     for tenant in pilot_tenants():
         try:
             with core_factory() as db:

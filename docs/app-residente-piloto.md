@@ -65,3 +65,45 @@ AXS_TEST_POSTGRES_URL=... python -m pytest tests/smoke/test_webpush_postgres.py 
 Antes de activar para residentes: comprobar instalación y permiso en un iPhone y un Android reales; entrada y salida por QR y captura manual; entrega con pantalla bloqueada, nombre opcional y apertura del movimiento; baja de dispositivo y revocación de vivienda. Registrar hora UTC del movimiento, aceptación del proveedor y observación en el teléfono para medir latencia.
 
 Fuera de esta versión: publicación en tiendas, comunicados comunitarios, estado de cuenta por vivienda, registro de accesos sin internet y recuperación retrospectiva de avisos no encolados.
+
+## Corrección de bitácora operativa · 11 de diciembre de 2026
+
+El guardia registra en CORE de producción (`ep-rough-voice-b5vx4odv`), mientras
+la instalación móvil conserva autenticación y suscripciones del piloto. El
+histórico vacío del piloto no representaba ausencia de movimientos en caseta.
+
+La consulta de movimientos y el resumen de presencia usan ahora el endpoint
+`/visitas/movimientos-residente/{tenant}`. Para la identidad y vivienda
+expresamente vinculadas de Pensamientos 36, consulta directamente dos vistas de
+producción con el rol `axs_p36_history`. Ese rol solo tiene SELECT en el esquema
+`axs_resident_p36`: no lee tablas de visitas/usuarios ni tiene permisos de
+escritura. Las vistas limitan residencial, vivienda e identidad, y comprueban el
+scope activo de producción en cada consulta. La API también exige el scope
+activo del piloto. No se copian visitas, QR, fotografías o contraseñas.
+
+Aplicar `migrations/20261211_resident_p36_history.sql` solo como propietario en
+CORE de producción; crear el rol Neon read_only únicamente sobre el esquema
+nuevo y establecer `default_transaction_read_only=on`. Configurar exclusivamente
+en el backend móvil `AXS_RESIDENT_LIVE_HISTORY_ENABLED=true` y la variable
+sellada de conexión `AXS_RESIDENT_HISTORY_DATABASE_URL` (psycopg2). El despliegue
+comprueba endpoint/rol/base exactos y permisos mínimos mediante
+`python -m backend.services.resident_live_history`.
+
+El worker existente consulta esa fuente cada cinco segundos. Encola entradas y
+salidas por separado, conserva los identificadores estables de entrega y vuelve
+a validar autoridad de ambas instancias antes del envío. Los eventos anteriores
+a la suscripción o mayores a diez minutos no se reproducen como avisos nuevos.
+Las claves VAPID, consentimiento, preferencia de nombre y suscripción Apple se
+conservan. La pantalla actualiza al volver al primer plano y cada 30 segundos
+mientras está visible. Un fallo de la fuente devuelve 503, nunca un histórico
+vacío aparente.
+
+Alcance: consulta de histórico/presencia y avisos del piloto expresamente
+vinculado. Invitaciones y autorizaciones mantienen su fuente previa; esta
+corrección no cambia el portal del guardia, la instancia Clerk ni Tesorería.
+La operación del guardia sigue independiente de los avisos móviles.
+
+Evidencia inicial con el rol restringido: 25 visitas, 24 entradas y 19 salidas;
+SELECT directo de visitas/usuarios y escritura en las vistas denegados. La
+recepción física del siguiente movimiento en iPhone requiere observar el
+movimiento real; aceptación del proveedor push no equivale a visualización.

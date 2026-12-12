@@ -6,7 +6,7 @@ import pytest
 from fastapi import HTTPException
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from backend.db.core import Casa, Usuario, UserTenantScope, ScopeStatus, AccessLevel, Visita, EventOutbox
+from backend.db.core import Casa, Condominio, Usuario, UserTenantScope, ScopeStatus, AccessLevel, Visita, EventOutbox
 from backend.db.core import WebPushSubscription, WebPushDelivery
 from backend.core.auth.jwt import create_access_token
 from backend.services import webpush_notifications as push
@@ -219,3 +219,102 @@ def test_house_allowlist_blocks_activation_and_pending_deliveries(client, db_ses
     assert not sent and db_session.query(WebPushDelivery).one().status == "revoked"
     monkeypatch.setenv("AXS_WEB_PUSH_CASAS",pilot.house.casa_id)
     assert client.get("/notificaciones/configuracion",headers=pilot.headers).json()["enabled"] is True
+
+
+@pytest.fixture
+def live_pilot(pilot, monkeypatch):
+    from backend.services import resident_live_history as live
+    monkeypatch.setenv("AXS_RESIDENT_LIVE_HISTORY_ENABLED", "true")
+    monkeypatch.setattr(live, "RESIDENT", pilot.user.usuario_id)
+    monkeypatch.setattr(live, "TENANT", pilot.user.condominio_id)
+    monkeypatch.setattr(live, "HOUSE", pilot.house.casa_id)
+    pilot.user.casa_unidad = "Pensamientos 36"
+    return live
+
+
+def remote_visit(pilot, *, stamp=None):
+    now = stamp or datetime.utcnow()
+    return SimpleNamespace(visita_id="remote-visit", condominio_id=pilot.user.condominio_id,
+        destino_id=pilot.house.casa_id, destino_tipo="vivienda", casa_unidad="Pensamientos 36",
+        nombre_visitante="Caseta operativa", tipo_visita="eventual", estado="salida_registrada",
+        vigencia=now + timedelta(days=1), qr_token=None, qr_vigencia=None, created_at=now,
+        entrada_registrada_en=now, salida_registrada_en=now + timedelta(seconds=1))
+
+
+def test_live_history_endpoint_reads_caseta_without_copying_visits(client, db_session, pilot, live_pilot, monkeypatch):
+    monkeypatch.setattr(live_pilot, "read_source", lambda: [remote_visit(pilot)])
+    response = client.get(f"/visitas/movimientos-residente/{pilot.user.condominio_id}", headers=pilot.headers)
+    assert response.status_code == 200, response.text
+    assert response.json()[0]["nombre_visitante"] == "Caseta operativa"
+    assert response.json()[0]["entrada_registrada_en"].endswith("Z")
+    assert db_session.query(Visita).count() == 0
+    db_session.add(Condominio(condominio_id="other-household", nombre="Other", msp_id=pilot.user.msp_id))
+    db_session.commit()
+    assert client.get("/visitas/movimientos-residente/other-household", headers=pilot.headers).status_code == 403
+
+
+def test_live_source_failure_is_not_an_empty_history(client, pilot, live_pilot, monkeypatch):
+    def unavailable(): raise TimeoutError("private source details")
+    monkeypatch.setattr(live_pilot, "read_source", unavailable)
+    response = client.get(f"/visitas/movimientos-residente/{pilot.user.condominio_id}", headers=pilot.headers)
+    assert response.status_code == 503
+    assert "private source" not in response.text
+
+
+def test_live_binding_is_exact_and_requires_local_scope(db_session, pilot, live_pilot, monkeypatch):
+    monkeypatch.setattr(live_pilot, "read_source", lambda: [remote_visit(pilot)])
+    assert live_pilot.selected(pilot.user)
+    for field, value in [("usuario_id", "other"), ("rol", "GUARDIA"), ("condominio_id", "other"),
+                         ("casa_id", "other"), ("casa_unidad", "other")]:
+        original = getattr(pilot.user, field)
+        setattr(pilot.user, field, value)
+        assert not live_pilot.selected(pilot.user)
+        setattr(pilot.user, field, original)
+    pilot.scope.estado = ScopeStatus.REVOCADO
+    db_session.commit()
+    with pytest.raises(HTTPException) as error:
+        live_pilot.history(db_session, pilot.user)
+    assert error.value.status_code == 403
+
+
+def test_live_polling_sends_both_movements_once_without_a_local_visit(db_session, pilot, live_pilot, monkeypatch):
+    register(db_session, pilot, include_name=True)
+    visit = remote_visit(pilot)
+    monkeypatch.setattr(live_pilot, "read_source", lambda: [visit])
+    live_pilot.enqueue_recent(db_session)
+    live_pilot.enqueue_recent(db_session)
+    assert db_session.query(Visita).count() == 0
+    assert db_session.query(WebPushDelivery).count() == 2
+    sent = []
+    assert push.deliver_pending(db_session, pilot.user.condominio_id, sender=lambda *a: sent.append(a)) == 2
+    live_pilot.enqueue_recent(db_session)
+    assert push.deliver_pending(db_session, pilot.user.condominio_id, sender=lambda *a: sent.append(a)) == 0
+    assert len(sent) == 2 and all("Caseta operativa" in args[1]["body"] for args in sent)
+
+
+def test_live_history_does_not_replay_old_notifications(db_session, pilot, live_pilot, monkeypatch):
+    register(db_session, pilot)
+    monkeypatch.setattr(live_pilot, "read_source", lambda: [remote_visit(pilot, stamp=datetime.utcnow()-timedelta(days=1))])
+    live_pilot.enqueue_recent(db_session)
+    assert db_session.query(WebPushDelivery).count() == 0
+
+
+def test_live_delivery_checks_production_authority_again(db_session, pilot, live_pilot, monkeypatch):
+    register(db_session, pilot)
+    monkeypatch.setattr(live_pilot, "read_source", lambda: [remote_visit(pilot)])
+    live_pilot.enqueue_recent(db_session)
+    def revoked(): raise HTTPException(403, "Vinculación revocada")
+    monkeypatch.setattr(live_pilot, "read_source", revoked)
+    sent = []
+    push.deliver_pending(db_session, pilot.user.condominio_id, sender=lambda *a: sent.append(a))
+    assert not sent
+    assert all(row.status == "revoked" for row in db_session.query(WebPushDelivery))
+
+
+def test_live_source_configuration_rejects_privileged_or_wrong_databases(monkeypatch, live_pilot):
+    for url in ["postgresql+psycopg2://neondb_owner:synthetic@ep-rough-voice-b5vx4odv.neon.tech/neondb",
+                "postgresql+psycopg2://axs_p36_history:synthetic@other-host.neon.tech/neondb",
+                "postgresql+psycopg2://axs_p36_history:synthetic@ep-rough-voice-b5vx4odv.neon.tech/otherdb"]:
+        monkeypatch.setenv("AXS_RESIDENT_HISTORY_DATABASE_URL", url)
+        live_pilot.source_engine.cache_clear()
+        with pytest.raises(RuntimeError): live_pilot.source_engine()

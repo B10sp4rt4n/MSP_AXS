@@ -7,7 +7,7 @@ const mocks={
  'next/navigation':`const React=require('react');const subscribe=cb=>{window.addEventListener('route',cb);return()=>window.removeEventListener('route',cb)};exports.useSearchParams=()=>new URLSearchParams(React.useSyncExternalStore(subscribe,()=>location.search));exports.useRouter=()=>({replace:url=>{history.replaceState({},'',url);window.dispatchEvent(new Event('route'))}});`,
  '@/components/SolicitudesAcceso':`exports.default=()=>null;`,
  '@/components/ReglasAcceso':`exports.AutorizarVisita=()=>null;`,
- '@/lib/api':`exports.api={get:async(p)=>{window.calls.push(p);if(window.apiFailure)throw Error('Consulta de prueba fallida');if(p==='/auth/me')return {...window.profile};if(p==='/condominios/')return [{condominio_id:'pilot',nombre:'Residencial de prueba'}];if(p==='/notificaciones/configuracion')return {enabled:true,public_key:'BAAAAA'};if(p.startsWith('/visitas/'))return JSON.parse(JSON.stringify(window.visits));throw Error(p)},post:async(p,b)=>{window.posts.push({p,b});if(p.endsWith('/estado'))return {active:window.pushActive,include_name:window.includeName};if(p.endsWith('/suscripciones')){window.pushActive=true;window.includeName=b.include_name;return {active:true}}if(p.endsWith('/desactivar')){window.pushActive=false;return {active:false}}},patch:async(p)=>{if(window.cancelFailure)throw Error('Cancelación de prueba fallida');window.visits=window.visits.map(v=>p.includes(v.visita_id)?{...v,estado:'cancelada'}:v);return {status:'ok'}}};`,
+ '@/lib/api':`exports.api={get:async(p)=>{window.calls.push(p);if(window.apiFailure)throw Error('Consulta de prueba fallida');if(p==='/auth/me')return {...window.profile};if(p==='/condominios/')return [{condominio_id:'pilot',nombre:'Residencial de prueba'}];if(p==='/notificaciones/configuracion')return {enabled:true,public_key:'BAAAAA'};if(p.startsWith('/visitas/movimientos-residente/'))return JSON.parse(JSON.stringify(window.historyVisits||window.visits));if(p.startsWith('/visitas/'))return JSON.parse(JSON.stringify(window.visits));throw Error(p)},post:async(p,b)=>{window.posts.push({p,b});if(p.endsWith('/estado'))return {active:window.pushActive,include_name:window.includeName};if(p.endsWith('/suscripciones')){window.pushActive=true;window.includeName=b.include_name;return {active:true}}if(p.endsWith('/desactivar')){window.pushActive=false;return {active:false}}},patch:async(p)=>{if(window.cancelFailure)throw Error('Cancelación de prueba fallida');window.visits=window.visits.map(v=>p.includes(v.visita_id)?{...v,estado:'cancelada'}:v);return {status:'ok'}}};`,
 };
 function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
  const candidate=name.startsWith('@/')?path.join(process.cwd(),'src',name.slice(2)):name.startsWith('.')?path.resolve(path.dirname(parent),name):null;
@@ -63,6 +63,10 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
    await nav.getByRole('button',{name:'Movimientos',exact:true}).click();
    assert.equal(await page.getByText('Visita de prueba',{exact:true}).count(),2);
    await page.getByText('Entrada registrada',{exact:true}).waitFor();await page.getByText('Salida registrada',{exact:true}).waitFor();
+   await page.evaluate(()=>{window.historyVisits=[{...window.visits.find(v=>v.visita_id==='movement'),visita_id:'guard-only',nombre_visitante:'Movimiento desde caseta'}];document.dispatchEvent(new Event('visibilitychange'));});
+   await page.getByText('Movimiento desde caseta',{exact:true}).first().waitFor();
+   assert.equal(await page.getByText('Movimiento desde caseta',{exact:true}).count(),2);
+   assert.equal(await page.getByText('Visita de prueba',{exact:true}).count(),0);
    await nav.getByRole('button',{name:'Mi vivienda',exact:true}).click();
    await page.getByRole('button',{name:'Activar avisos',exact:true}).click();
    await page.getByText('Avisos activados en este dispositivo.').waitFor();
@@ -71,7 +75,7 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
    await page.getByRole('button',{name:'Guardar preferencia'}).click();
    assert.equal(await page.evaluate(()=>window.posts.filter(r=>r.p.endsWith('/suscripciones')).at(-1).b.include_name),true);
    await page.getByRole('button',{name:'Desactivar avisos',exact:true}).click();await page.getByText('Avisos desactivados en este dispositivo.').waitFor();
-   await page.evaluate(()=>{window.profile={rol:'RESIDENTE',nombre:'Otra persona',casa_unidad:'Otra vivienda',condominio_id:'pilot'};window.visits=[];window.accountId='resident-b';window.dispatchEvent(new Event('account'));});
+   await page.evaluate(()=>{window.profile={rol:'RESIDENTE',nombre:'Otra persona',casa_unidad:'Otra vivienda',condominio_id:'pilot'};window.visits=[];window.historyVisits=[];window.accountId='resident-b';window.dispatchEvent(new Event('account'));});
    await page.getByText('Otra vivienda',{exact:true}).last().waitFor();
    assert.equal(await page.getByText('Casa de prueba 101',{exact:true}).count(),0);
    const cached=await page.evaluate(async()=>{const c=await caches.open('axs-public-v1');return(await c.keys()).map(r=>new URL(r.url).pathname)});

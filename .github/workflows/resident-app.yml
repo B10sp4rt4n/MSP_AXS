@@ -6,6 +6,7 @@ on:
       - 'frontend-next/**'
       - 'backend/**'
       - 'migrations/20261210_webpush_app.sql'
+      - 'migrations/20261211_resident_p36_history.sql'
       - 'tests/test_webpush_notifications.py'
       - 'tests/smoke/test_webpush_postgres.py'
       - 'requirements.txt'
