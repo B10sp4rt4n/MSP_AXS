@@ -6,8 +6,8 @@ const mocks={
  '@clerk/nextjs':`const React=require('react');const getToken=async()=>'synthetic';const subscribe=cb=>{window.addEventListener('account',cb);return()=>window.removeEventListener('account',cb)};exports.useAuth=()=>({getToken,userId:React.useSyncExternalStore(subscribe,()=>window.accountId)});exports.UserButton=()=>null;`,
  'next/navigation':`const React=require('react');const subscribe=cb=>{window.addEventListener('route',cb);return()=>window.removeEventListener('route',cb)};exports.useSearchParams=()=>new URLSearchParams(React.useSyncExternalStore(subscribe,()=>location.search));exports.useRouter=()=>({replace:url=>{history.replaceState({},'',url);window.dispatchEvent(new Event('route'))}});`,
  '@/components/SolicitudesAcceso':`exports.default=()=>null;`,
- '@/components/ReglasAcceso':`exports.AutorizarVisita=()=>null;`,
- '@/lib/api':`exports.api={get:async(p)=>{window.calls.push(p);if(window.apiFailure)throw Error('Consulta de prueba fallida');if(p==='/auth/me')return {...window.profile};if(p==='/condominios/')return [{condominio_id:'pilot',nombre:'Residencial de prueba'}];if(p==='/notificaciones/configuracion')return {enabled:true,public_key:'BAAAAA'};if(p.startsWith('/visitas/movimientos-residente/'))return JSON.parse(JSON.stringify(window.historyVisits||window.visits));if(p.startsWith('/visitas/'))return JSON.parse(JSON.stringify(window.visits));throw Error(p)},post:async(p,b)=>{window.posts.push({p,b});if(p.endsWith('/estado'))return {active:window.pushActive,include_name:window.includeName};if(p.endsWith('/suscripciones')){window.pushActive=true;window.includeName=b.include_name;return {active:true}}if(p.endsWith('/desactivar')){window.pushActive=false;return {active:false}}},patch:async(p)=>{if(window.cancelFailure)throw Error('Cancelación de prueba fallida');window.visits=window.visits.map(v=>p.includes(v.visita_id)?{...v,estado:'cancelada'}:v);return {status:'ok'}}};`,
+ '@/components/ReglasAcceso':`exports.AutorizarVisita=()=>null;exports.CampoProposito=()=>null;exports.useReglasAcceso=()=>({reglas:{exigir_proposito:false,tipos_visita:['visita_personal']},error:''});`,
+ '@/lib/api':`exports.api={get:async(p)=>{window.calls.push(p);if(window.apiFailure)throw Error('Consulta de prueba fallida');if(p==='/preregistro/reloj')return {utc:new Date().toISOString()};if(p.startsWith('/preregistro/qr/'))return {...window.syntheticQR,visita_id:p.split('/').at(-1)};if(p==='/auth/me')return {...window.profile};if(p==='/condominios/')return [{condominio_id:'pilot',nombre:'Residencial de prueba'}];if(p==='/notificaciones/configuracion')return {enabled:true,public_key:'BAAAAA'};if(p.startsWith('/visitas/movimientos-residente/'))return JSON.parse(JSON.stringify(window.historyVisits||window.visits));if(p.startsWith('/visitas/'))return JSON.parse(JSON.stringify(window.visits));throw Error(p)},post:async(p,b)=>{window.posts.push({p,b});if(p==='/preregistro/crear'){if(window.createFailure)throw Error('Respuesta de prueba perdida');return window.syntheticQR;}if(p.endsWith('/estado'))return {active:window.pushActive,include_name:window.includeName};if(p.endsWith('/suscripciones')){window.pushActive=true;window.includeName=b.include_name;return {active:true}}if(p.endsWith('/desactivar')){window.pushActive=false;return {active:false}}},patch:async(p)=>{if(window.cancelFailure)throw Error('Cancelación de prueba fallida');window.visits=window.visits.map(v=>p.includes(v.visita_id)?{...v,estado:'cancelada'}:v);return {status:'ok'}}};`,
 };
 function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
  const candidate=name.startsWith('@/')?path.join(process.cwd(),'src',name.slice(2)):name.startsWith('.')?path.resolve(path.dirname(parent),name):null;
@@ -21,10 +21,10 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
 }
 
 (async()=>{
- const react=bundle('react'),dom=bundle('react-dom/client'),app=bundle(path.join(process.cwd(),'src/app/dashboard/residente/ResidenteClient.tsx')),runtime=bundle(path.join(process.cwd(),'src/components/PwaRuntime.tsx'));
- const script=`const mods=[${modules.join(',')}],cache={};function require(id){if(!cache[id]){const m={exports:{}};cache[id]=m;mods[id](require,m,m.exports)}return cache[id].exports}const React=require(${react});require(${dom}).createRoot(document.getElementById('root')).render(React.createElement(require(${runtime}).default,null,React.createElement(require(${app}).default)));`;
+ const react=bundle('react'),dom=bundle('react-dom/client'),app=bundle(path.join(process.cwd(),'src/app/dashboard/residente/ResidenteClient.tsx')),runtime=bundle(path.join(process.cwd(),'src/components/PwaRuntime.tsx')),createApp=bundle(path.join(process.cwd(),'src/app/dashboard/residente/nueva/PreregistroClient.tsx'));
+ const script=`const mods=[${modules.join(',')}],cache={};function require(id){if(!cache[id]){const m={exports:{}};cache[id]=m;mods[id](require,m,m.exports)}return cache[id].exports}const React=require(${react});require(${dom}).createRoot(document.getElementById('root')).render(React.createElement(require(${runtime}).default,null,React.createElement(require(location.pathname.endsWith('/nueva')?${createApp}:${app}).default)));`;
  const now=new Date();const stamp=new Date(now.getTime()-60000).toISOString();
- const initial=`window.accountId='resident-a';window.profile={rol:'RESIDENTE',nombre:'Ana de prueba',casa_unidad:'Casa de prueba 101',condominio_id:'pilot'};window.calls=[];window.posts=[];window.permissionRequests=0;window.pushActive=false;window.includeName=false;
+ const initial=`window.accountId='resident-a';window.profile={rol:'RESIDENTE',nombre:'Ana de prueba',casa_unidad:'Casa de prueba 101',condominio_id:'pilot'};window.calls=[];window.posts=[];window.permissionRequests=0;window.pushActive=false;window.includeName=false;window.createFailure=false;window.syntheticQR={visita_id:'synthetic-created',qr_base64:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',qr_inicio:null,qr_vigencia:new Date(Date.now()+3600000).toISOString()};
  window.visits=[{visita_id:'invite',nombre_visitante:'Invitación de prueba',tipo_visita:'visita_personal',estado:'pendiente',created_at:${JSON.stringify(stamp)},qr_token:'synthetic-qr',qr_vigencia:${JSON.stringify(new Date(now.getTime()+3600000).toISOString())}},
  {visita_id:'movement',nombre_visitante:'Visita de prueba',tipo_visita:'visita_personal',estado:'salida_registrada',created_at:${JSON.stringify(stamp)},entrada_registrada_en:${JSON.stringify(stamp)},salida_registrada_en:${JSON.stringify(new Date(now.getTime()-30000).toISOString())}}];
  window.Notification.requestPermission=async()=>{window.permissionRequests++;return 'granted'};
@@ -55,6 +55,9 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
    const nav=page.getByRole('navigation',{name:'Navegación del residente'});
    await nav.getByRole('button',{name:'Invitaciones',exact:true}).click();
    await page.getByText('Invitación de prueba',{exact:true}).waitFor();
+   await page.getByRole('button',{name:'Ver y compartir QR'}).click();
+   await page.getByAltText('QR de acceso de Invitación de prueba').waitFor();
+   assert(await page.getByRole('button',{name:'Compartir QR',exact:true}).isVisible());
    await page.getByRole('button',{name:'Cancelar visita',exact:true}).click();
    await page.evaluate(()=>window.cancelFailure=true);await page.getByRole('button',{name:'Sí, cancelar visita'}).click();
    await page.getByRole('alert').filter({hasText:'Cancelación de prueba fallida'}).waitFor();
@@ -88,6 +91,19 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
    const phone=await ios.newPage();await phone.goto(url+'/dashboard/residente?vista=vivienda');
    await phone.getByText('Primero agrega AXS a la pantalla de inicio y ábrela desde su icono.').waitFor();
    assert.equal(await phone.getByRole('button',{name:'Activar avisos',exact:true}).count(),0);await ios.close();
-   console.log('PASS mobile navigation, UTC movements, explicit cancellation/retry, consent/name preference, account switch, real SW offline and public-only cache, iPhone installation guidance');
+   const creationContext=await browser.newContext({viewport:{width:390,height:844}}),creation=await creationContext.newPage();
+   await creation.goto(url+'/dashboard/residente/nueva');
+   await creation.getByPlaceholder('Ej. Juan Pérez').fill('Invitación sintética');
+   await creation.evaluate(()=>window.createFailure=true);
+   await creation.getByRole('button',{name:'Generar QR de Acceso'}).click();
+   await creation.getByRole('alert').filter({hasText:'Respuesta de prueba perdida'}).waitFor();
+   await creation.evaluate(()=>window.createFailure=false);
+   await creation.getByRole('button',{name:'Generar QR de Acceso'}).click();
+   await creation.getByRole('heading',{name:'QR Generado',exact:true}).waitFor();
+   const attempts=await creation.evaluate(()=>window.posts.filter(p=>p.p==='/preregistro/crear'));
+   assert.equal(attempts.length,2);assert.equal(attempts[0].b.operation_id,attempts[1].b.operation_id);
+   assert.match(attempts[0].b.operation_id,/^[0-9a-f-]{36}$/);
+   await creationContext.close();
+   console.log('PASS invitation creation/retry with stable operation ID, QR recovery, mobile navigation, UTC movements, explicit cancellation/retry, consent/name preference, account switch, real SW offline and public-only cache, iPhone installation guidance');
  }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve))}
 })().catch(e=>{console.error(e);process.exitCode=1});

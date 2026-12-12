@@ -7,6 +7,7 @@ import SolicitudesAcceso from "@/components/SolicitudesAcceso";
 import { AutorizarVisita } from "@/components/ReglasAcceso";
 import { PwaInstall } from "@/components/PwaRuntime";
 import ResidentNotifications from "@/components/ResidentNotifications";
+import ResidentInvitationQR from "@/components/ResidentInvitationQR";
 import { api } from "@/lib/api";
 import { horaPresencia, resumirPresencia } from "@/lib/presencia";
 import { invitacionesResidente, movimientosResidente, residentTab, type ResidentTab } from "@/lib/residente-app";
@@ -88,6 +89,7 @@ function ResidentApp() {
       {v.proposito && <p className="mt-3 break-words text-sm text-gray-300">{v.proposito}</p>}
       <p className="mt-3 text-xs text-gray-400">Creada: {horaPresencia(v.created_at)}</p>
       {v.qr_vigencia && <p className="mt-1 text-xs text-gray-400">QR válido hasta: {horaPresencia(v.qr_vigencia)}</p>}
+      <ResidentInvitationQR visitaId={v.visita_id} nombre={v.nombre_visitante} />
       {!v.solicitud_remota_id && (!v.autorizada_por || !v.proposito) && data && <AutorizarVisita visitaId={v.visita_id} condominioId={data.tenant} proposito={v.proposito} onSaved={refresh} />}
       {cancelId === v.visita_id ? <div className="mt-3 rounded-xl border border-red-400/40 p-3"><p className="text-sm">¿Cancelar la visita de {v.nombre_visitante}?</p><div className="mt-2 flex flex-wrap gap-2"><button type="button" disabled={busy || !online} onClick={cancel} className={`${action} bg-red-700`}>{busy ? "Cancelando…" : "Sí, cancelar visita"}</button><button type="button" disabled={busy} onClick={() => setCancelId(null)} className={`${action} bg-gray-800`}>Conservar visita</button></div></div> : <button type="button" disabled={!online} onClick={() => { setCancelId(v.visita_id); setActionError(""); }} className="mt-3 min-h-11 rounded-lg px-2 text-sm text-red-300 hover:bg-red-500/10">Cancelar visita</button>}
     </article>;

@@ -99,12 +99,39 @@ conservan. La pantalla actualiza al volver al primer plano y cada 30 segundos
 mientras está visible. Un fallo de la fuente devuelve 503, nunca un histórico
 vacío aparente.
 
-Alcance: consulta de histórico/presencia y avisos del piloto expresamente
-vinculado. Invitaciones y autorizaciones mantienen su fuente previa; esta
-corrección no cambia el portal del guardia, la instancia Clerk ni Tesorería.
+Alcance inicial: consulta de histórico/presencia y avisos del piloto expresamente
+vinculado. El enlace de invitaciones descrito a continuación amplía ese alcance.
+Esta corrección no cambia la instancia Clerk ni Tesorería.
 La operación del guardia sigue independiente de los avisos móviles.
 
 Evidencia inicial con el rol restringido: 25 visitas, 24 entradas y 19 salidas;
 SELECT directo de visitas/usuarios y escritura en las vistas denegados. La
 recepción física del siguiente movimiento en iPhone requiere observar el
 movimiento real; aceptación del proveedor push no equivale a visualización.
+
+## Invitaciones operativas y QR · San Luis
+
+El residente vinculado utiliza ahora `ResidentOperationProxy` para crear,
+consultar, recuperar y cancelar invitaciones en la misma base del vigilante.
+También consulta las reglas e inbox operativos. El proxy exige identidad,
+vivienda y scope vigentes; sólo reenvía rutas y métodos expresamente permitidos
+al host fijo `axs-resident-gateway-production.up.railway.app`, conservando el
+token Clerk original. No cambia la fuente de otros usuarios ni módulos.
+
+Configurar `AXS_RESIDENT_OPERATIONS_ENABLED=true` y
+`AXS_RESIDENT_OPERATIONS_URL=https://axs-resident-gateway-production.up.railway.app`
+únicamente después de aprobar y desplegar el gateway operativo. La creación
+incluye `operation_id` estable durante los reintentos; el gateway conserva una
+sola visita con su QR. Si caseta falla, el proxy devuelve error y nunca genera
+un QR en la base aislada. Al habilitarlo no había invitaciones previas de la
+vivienda en esa base (cero visitas y pendientes).
+
+Invitaciones incluye «Ver y compartir QR», imagen para compartir desde iPhone y
+descarga como alternativa. Cancelar o consumir una invitación impide recuperar
+su QR como autorización vigente. Las entradas/salidas siguen siendo registradas
+por el vigilante y llegan al histórico y al worker push ya conectados.
+
+El gateway se versiona en `codex/axs-resident-operational-gateway`, con handlers
+de la versión realmente operativa. No modifica el despliegue del vigilante ni
+aplica sus cambios pendientes de otras tareas. Guía detallada:
+`docs/resident-operational-gateway.md` en esa rama.

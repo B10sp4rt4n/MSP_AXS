@@ -121,6 +121,8 @@ async def detener_auditoria():
 # Necesario para GitHub Codespaces y otros entornos de desarrollo
 # AUP-01 se agrega primero (será el middleware interno)
 # CORS se agrega después (será el más externo, envuelve todo incluyendo errores AUP)
+from backend.core.resident_operation_proxy import ResidentOperationProxy
+app.add_middleware(ResidentOperationProxy)
 app.add_middleware(AUPSessionGuard)
 from backend.core.recovery_gate import RecoveryGuard
 app.add_middleware(RecoveryGuard)

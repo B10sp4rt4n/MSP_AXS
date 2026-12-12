@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { CampoProposito, useReglasAcceso } from "@/components/ReglasAcceso";
@@ -75,6 +75,7 @@ function PreregistroForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [qr, setQr] = useState<QRResult | null>(null);
+  const operation = useRef<{ payload: string; id: string } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -122,7 +123,11 @@ function PreregistroForm() {
         placa: form.placa || undefined,
         notas: form.notas || undefined,
       };
-      const result = await api.post<QRResult>("/preregistro/crear", payload, token!);
+      const serialized = JSON.stringify(payload);
+      if (!operation.current || operation.current.payload !== serialized) {
+        operation.current = { payload: serialized, id: crypto.randomUUID() };
+      }
+      const result = await api.post<QRResult>("/preregistro/crear", { ...payload, operation_id: operation.current.id }, token!);
       setQr(result);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Error al crear preregistro");
