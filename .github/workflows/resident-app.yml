@@ -8,6 +8,7 @@ on:
       - 'migrations/20261210_webpush_app.sql'
       - 'migrations/20261211_resident_p36_history.sql'
       - 'tests/test_webpush_notifications.py'
+      - 'tests/test_resident_operation_proxy.py'
       - 'tests/smoke/test_webpush_postgres.py'
       - 'requirements.txt'
       - '.github/workflows/resident-app.yml'
@@ -64,7 +65,7 @@ jobs:
         run: |
           psql -h localhost -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE axs_push_ci LOGIN PASSWORD 'ci-only' NOSUPERUSER NOBYPASSRLS"
           psql -h localhost -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE axs_push_ci OWNER axs_push_ci"
-      - run: python -m pytest tests/test_webpush_notifications.py tests/test_event_outbox.py tests/test_alexa_notifications.py tests/smoke/test_webpush_postgres.py --no-cov -q
+      - run: python -m pytest tests/test_resident_operation_proxy.py tests/test_webpush_notifications.py tests/test_event_outbox.py tests/test_alexa_notifications.py tests/smoke/test_webpush_postgres.py --no-cov -q
         env:
           TESTING: '1'
           AXS_TEST_POSTGRES_URL: postgresql+psycopg://axs_push_ci:ci-only@localhost:5432/axs_push_ci
