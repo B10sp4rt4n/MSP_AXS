@@ -156,26 +156,30 @@ function SavedIdentityPhotos({ rows, path, query, getToken, onWithdraw }: {
   </div>;
 }
 
-export default function IdentificacionVisita({ visitaId, condominioId, nombreInvitado }: {
+export default function IdentificacionVisita({ visitaId, condominioId, nombreInvitado, initialOpen = false, onReadyChange, onBusyChange }: {
   visitaId: string; condominioId: string; nombreInvitado: string;
+  initialOpen?: boolean; onReadyChange?: (ready: boolean) => void; onBusyChange?: (busy: boolean) => void;
 }) {
   const { getToken } = useAuth();
   const uid = useId();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initialOpen);
+  const [started, setStarted] = useState(initialOpen);
   return <section className="mt-4 text-left">
-    <button type="button" aria-expanded={open} aria-controls={uid} onClick={() => setOpen(!open)}
+    <button type="button" aria-expanded={open} aria-controls={uid} onClick={() => { setStarted(true); setOpen(!open); }}
       className={`min-h-12 w-full rounded-lg p-3 text-base font-semibold ${open ? "border border-gray-600" : "bg-blue-600 text-white hover:bg-blue-500"}`}>
       {open ? "Cerrar identificación" : "Capturar o ver identificación"}
     </button>
     {!open && <p className="mt-2 text-sm text-gray-300">Abre aquí para tomar las fotos del frente y reverso, o consultar las guardadas.</p>}
-    {open && <div id={uid}><IdentityForm key={`${condominioId}:${visitaId}`} visitaId={visitaId}
-      condominioId={condominioId} nombreInvitado={nombreInvitado} getToken={getToken} /></div>}
+    {started && <div id={uid} hidden={!open}><IdentityForm key={`${condominioId}:${visitaId}`} visitaId={visitaId}
+      condominioId={condominioId} nombreInvitado={nombreInvitado} getToken={getToken}
+      onReadyChange={onReadyChange} onBusyChange={onBusyChange} /></div>}
   </section>;
 }
 
-function IdentityForm({ visitaId, condominioId, nombreInvitado, getToken }: {
+function IdentityForm({ visitaId, condominioId, nombreInvitado, getToken, onReadyChange, onBusyChange }: {
   visitaId: string; condominioId: string; nombreInvitado: string;
   getToken: () => Promise<string | null>;
+  onReadyChange?: (ready: boolean) => void; onBusyChange?: (busy: boolean) => void;
 }) {
   const uid = useId();
   const path = `/identificaciones/${encodeURIComponent(visitaId)}`;
@@ -192,6 +196,11 @@ function IdentityForm({ visitaId, condominioId, nombreInvitado, getToken }: {
   const [error, setError] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [reload, setReload] = useState(0);
+  useEffect(() => {
+    onReadyChange?.(ready && identityStatus === "guardada" && rows.length === 2
+      && rows.some(row => row.lado === "ine_frente") && rows.some(row => row.lado === "ine_reverso"));
+  }, [ready, identityStatus, rows, onReadyChange]);
+  useEffect(() => { onBusyChange?.(busy); return () => onBusyChange?.(false); }, [busy, onBusyChange]);
   const withdraw = useCallback(() => { setRows([]); setPhotos({}); setIdentityStatus("vencida"); setReload(value => value + 1); }, []);
   useEffect(() => {
     let active = true;

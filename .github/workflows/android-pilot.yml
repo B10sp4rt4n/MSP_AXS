@@ -1,0 +1,44 @@
+name: AXS Android pilot
+on:
+  push:
+    branches: ['codex/axs-android-piloto']
+    paths: ['android/**', '.github/workflows/android-pilot.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Android 16 SDK and signing tools
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Compile, unit test, lint and prepare unsigned pilot packages
+        run: gradle -p android testReleaseUnitTest lintRelease assembleRelease bundleRelease --no-daemon
+      - name: Prepare local signing tools and build reports
+        run: |
+          mkdir -p android-artifacts/tools android-artifacts/reports
+          cp android/app/build/outputs/apk/release/*-unsigned.apk android-artifacts/AXS-unsigned.apk
+          cp android/app/build/outputs/bundle/release/*.aab android-artifacts/AXS-unsigned.aab
+          cp "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" android-artifacts/tools/
+          cp "$ANDROID_HOME/build-tools/36.0.0/zipalign" android-artifacts/tools/
+          cp "$ANDROID_HOME/build-tools/36.0.0/aapt" android-artifacts/tools/
+          cp android/app/build/reports/lint-results-release.html android-artifacts/reports/
+          cp -r android/app/build/reports/tests/testReleaseUnitTest android-artifacts/reports/
+          echo "$GITHUB_SHA" > android-artifacts/source-commit.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging android-artifacts/AXS-unsigned.apk > android-artifacts/reports/package.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AXS-Android-Pilot-Unsigned
+          path: android-artifacts/
+          retention-days: 30

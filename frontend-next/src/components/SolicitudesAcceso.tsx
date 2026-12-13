@@ -134,7 +134,7 @@ export default function SolicitudesAcceso({ condominioId, destinoId, visita, res
           <button className={`${button} text-emerald-200`} disabled={busy} onClick={() => setDecision({ row, valor: "permitida" })}>Permitir entrada</button>
           <button className={`${button} text-red-200`} disabled={busy} onClick={() => setDecision({ row, valor: "rechazada" })}>Rechazar entrada</button>
         </div>}
-        {!residente && estado === "permitida" && vigente(row) && <button className={button} disabled={busy} onClick={() => onRevisar?.(row.visita_id)}>Revisar para confirmar entrada</button>}
+        {!residente && ["pendiente", "permitida"].includes(estado) && vigente(row) && <button className={button} disabled={busy} onClick={() => onRevisar?.(row.visita_id)}>{estado === "pendiente" ? "Capturar identificación y revisar visita" : "Revisar para confirmar entrada"}</button>}
       </article>;
     })}
     {fresh && visibles.length === 0 && <p>No hay solicitudes para mostrar.</p>}

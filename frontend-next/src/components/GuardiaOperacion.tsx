@@ -37,7 +37,9 @@ export default function GuardiaOperacion({ condominioId, initialMode = null, onB
   const [error, setError] = useState("");
   const [incierto, setIncierto] = useState(false);
   const [exito, setExito] = useState<{ nombre: string; fecha: string; op: Operacion } | null>(null);
-  useEffect(() => { onBlocked(busy || incierto); }, [busy, incierto, onBlocked]);
+  const [identificacionLista, setIdentificacionLista] = useState(false);
+  const [identificacionOcupada, setIdentificacionOcupada] = useState(false);
+  useEffect(() => { onBlocked(busy || incierto || identificacionOcupada); }, [busy, incierto, identificacionOcupada, onBlocked]);
   const lock = useRef(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -48,6 +50,7 @@ export default function GuardiaOperacion({ condominioId, initialMode = null, onB
   }, [getToken]);
   const detalle = useCallback(async (id: string) => api.get<Visita>(`/visitas/${encodeURIComponent(id)}?condominio_id=${encodeURIComponent(condominioId)}`, await token(), AbortSignal.timeout(20000)), [condominioId, token]);
   function reset(op?: Operacion) {
+    setIdentificacionLista(false); setIdentificacionOcupada(false);
     setFoto(null); setFotoAbierta(false); setFotoError(""); setFotoGuardada(false);
     setAbierto(op !== undefined);
     setDestino(null); setOperacion(op ?? "entrada"); setConsulta(""); setHistorial(false); setRows(null); setFicha(null); setCamara(false); setManual(false);
@@ -69,7 +72,7 @@ export default function GuardiaOperacion({ condominioId, initialMode = null, onB
   }
   const revisar = useCallback(async (id: string, qr: string | null = null) => {
     if (lock.current) return;
-    lock.current = true; setBusy(true); setError(""); setFicha(null); setFoto(null); setFotoAbierta(false); setFotoError(""); setFotoGuardada(false);
+    lock.current = true; setBusy(true); setError(""); setFicha(null); setFoto(null); setFotoAbierta(false); setFotoError(""); setFotoGuardada(false); setIdentificacionLista(false);
     try {
       const v = await detalle(id);
       if (v.condominio_id !== condominioId) throw new Error("Esta visita no corresponde al condominio seleccionado.");
@@ -87,6 +90,7 @@ export default function GuardiaOperacion({ condominioId, initialMode = null, onB
     void revisar(parts[1], parts[2]);
   }, [revisar]);
   const resultado = ficha && operacion ? evaluarVisita(ficha.visita, operacion, ficha.reglas, ficha.qr) : null;
+  const exigeIdentificacion = operacion === "entrada" && !ficha?.visita.qr_token && !!ficha?.reglas?.exigir_identificacion_sin_preregistro;
   const coincidencias = destino && rows ? buscarVisitas(rows.filter(v => visitaEnDestino(v, destino)), consulta, operacion, historial) : [];
   async function guardarFoto(id: string) {
     if (!foto) return;
@@ -123,7 +127,7 @@ export default function GuardiaOperacion({ condominioId, initialMode = null, onB
     finally { lock.current = false; if (alive.current) setBusy(false); }
   }
   async function registrar() {
-    if (!ficha || !operacion || incierto || lock.current) return;
+    if (!ficha || !operacion || incierto || lock.current || identificacionOcupada) return;
     lock.current = true; setBusy(true); setError("");
     let enviado = false;
     try {
@@ -197,7 +201,9 @@ export default function GuardiaOperacion({ condominioId, initialMode = null, onB
         {ficha.visita.placa && <p className="text-lg">Placa registrada: {ficha.visita.placa}</p>}
         {ficha.visita.proposito && <p className="text-gray-300">Viene por: {ficha.visita.proposito}</p>}
         <p className={resultado?.permitida ? "text-emerald-200" : "text-amber-200"}>{resultado?.mensaje}</p>
-        <IdentificacionVisita key={ficha.visita.visita_id} visitaId={ficha.visita.visita_id} condominioId={condominioId} nombreInvitado={ficha.visita.nombre_visitante} />
+        {exigeIdentificacion && !identificacionLista && <p className="text-amber-200">Guarda el frente y reverso de la identificación antes de confirmar la entrada.</p>}
+        <IdentificacionVisita key={ficha.visita.visita_id} visitaId={ficha.visita.visita_id} condominioId={condominioId} nombreInvitado={ficha.visita.nombre_visitante}
+          initialOpen={operacion === "entrada" && !ficha.visita.qr_token} onReadyChange={setIdentificacionLista} onBusyChange={setIdentificacionOcupada} />
         {ficha.visita.salida_registrada_en && <EvidenciaSalida key={`salida:${ficha.visita.visita_id}`} visitaId={ficha.visita.visita_id} condominioId={condominioId} />}
         {operacion === "salida" && resultado?.permitida && !incierto && <>
           {!ficha.reglas ? <p className="text-sm text-amber-200">No se pudo consultar la opción de foto. Puedes registrar la salida o actualizar la revisión.</p> : ficha.reglas.foto_salida !== "deshabilitada" && <div className="space-y-3 rounded-xl border border-gray-600 p-4">
@@ -219,7 +225,7 @@ export default function GuardiaOperacion({ condominioId, initialMode = null, onB
           </div>}
         </>}
         {incierto ? <button disabled={busy} className={`${button} w-full bg-amber-900/40`} onClick={comprobar}>Comprobar registro</button> : <>
-          {resultado?.permitida && <button disabled={busy} className={`${button} w-full bg-emerald-800 text-white`} onClick={registrar}>Confirmar {operacion} de {ficha.visita.nombre_visitante}</button>}
+          {resultado?.permitida && <button disabled={busy || identificacionOcupada || (exigeIdentificacion && !identificacionLista)} className={`${button} w-full bg-emerald-800 text-white`} onClick={registrar}>Confirmar {operacion} de {ficha.visita.nombre_visitante}</button>}
           <div className="flex flex-wrap gap-2"><button disabled={busy} className={button} onClick={() => revisar(ficha.visita.visita_id, ficha.qr)}>Actualizar revisión</button><button disabled={busy} className={button} onClick={() => { setFicha(null);  setError(""); }}>Buscar otra visita</button></div>
         </>}
       </article> : <>
