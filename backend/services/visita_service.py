@@ -85,7 +85,9 @@ def crear_pendiente_caseta(db, data, condominio_id, *, casa_unidad, destino, aud
     from backend.services.solicitudes_acceso import normalizar
     matches = [row for row in db.query(Visita).filter(Visita.condominio_id == condominio_id,
         Visita.estado.in_(["pendiente", "activa", "entrada_registrada"])).all()
-        if normalizar(row.nombre_visitante) == normalizar(data.nombre_visitante)]
+        if normalizar(row.nombre_visitante) == normalizar(data.nombre_visitante)
+        and (row.destino_id == destino.get("destino_id")
+             or (row.destino_id is None and row.casa_unidad == casa_unidad))]
     if matches:
         raise HTTPException(409, "Ya existe una visita pendiente o con entrada para esta persona y destino. Recupérala en caseta")
     return crear_visita(db, data, condominio_id, casa_unidad,
