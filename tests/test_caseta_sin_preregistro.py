@@ -130,3 +130,14 @@ def test_revocation_rechecked_before_retry(client, setup):
     setup.commit()
     assert client.post("/visitas/pendiente/a", json=payload, headers=h).status_code == 403
     assert setup.query(Visita).count() == 1
+
+
+def test_homonyms_for_other_houses_do_not_block_this_destination(client, setup):
+    h = headers("guard", "GUARDIA")
+    first = client.post("/visitas/pendiente/a", json=draft(), headers=h)
+    assert first.status_code == 200, first.text
+    second = client.post("/visitas/pendiente/a", json=draft(destino_id="other"), headers=h)
+    assert second.status_code == 200, second.text
+    assert first.json()["visita_id"] != second.json()["visita_id"]
+    assert client.post("/visitas/pendiente/a", json=draft(destino_id="other"), headers=h).status_code == 409
+    assert setup.query(Visita).count() == 2
