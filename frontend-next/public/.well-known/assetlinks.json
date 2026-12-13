@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.synappssys.axs",
+      "sha256_cert_fingerprints": [
+        "D7:05:0A:E0:3E:DD:28:63:A2:FD:48:91:1A:FE:6E:46:82:45:AC:6E:4E:8A:7C:66:21:CB:9D:25:7F:48:E1:D1"
+      ]
+    }
+  }
+]
