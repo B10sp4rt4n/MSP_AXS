@@ -18,6 +18,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - uses: android-actions/setup-android@v3
       - name: Android 16 SDK and signing tools
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - name: Compile, unit test, lint and prepare unsigned pilot packages
