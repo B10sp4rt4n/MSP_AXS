@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { CampoProposito, useReglasAcceso } from "@/components/ReglasAcceso";
-import { api } from "@/lib/api";
-import type { Condominio } from "@/lib/types";
+import { api, ApiError } from "@/lib/api";
+import type { Condominio, Visita } from "@/lib/types";
+import RegistroCasetaPendiente from "@/components/RegistroCasetaPendiente";
 
 const CONDOMINIO_KEY = "axs_condominio_id";
 
@@ -30,6 +31,9 @@ export default function NuevaVisitaClient({ initialDestino = "", initialCondomin
   const [catalogError, setCatalogError] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [visita, setVisita] = useState<Visita | null>(null);
+  const [pendiente, setPendiente] = useState<(typeof form & { condominio_id: string; vigencia: string; registro_id: string }) | null>(null);
+  const lock = useRef(false);
 
   useEffect(() => {
     const stored = initialCondominio || localStorage.getItem(CONDOMINIO_KEY) || "";
@@ -41,6 +45,8 @@ export default function NuevaVisitaClient({ initialDestino = "", initialCondomin
 
   useEffect(() => {
     let active = true;
+    // Invalidate the previous tenant's catalog before requesting another one.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setDestinos([]); setCatalogError("");
     setForm(f => ({ ...f, destino_id: "", destino_motivo: "" }));
     if (!condominioId) return;
@@ -63,32 +69,38 @@ export default function NuevaVisitaClient({ initialDestino = "", initialCondomin
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!condominioId) return;
-    if (requiereAutorizacion) { setError("Este condominio exige autorización previa. Usa una visita autorizada."); return; }
+    if (!condominioId || lock.current) return;
     if (!form.destino_id || catalogLoading || catalogError) { setError("Selecciona un destino del catálogo"); return; }
-    setLoading(true);
+    lock.current = true; setLoading(true);
     setError("");
     try {
       const token = await getToken();
-      const vigencia = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-      await api.post(`/visitas/entrada/${condominioId}`, { ...form, condominio_id: condominioId, vigencia }, token!);
-      router.push("/dashboard/guardia");
+      if (!token) throw new Error("Tu sesión terminó. Vuelve a iniciar sesión.");
+      const payload = pendiente ?? { ...form, nombre_visitante: form.nombre_visitante.trim(),
+        condominio_id: condominioId, vigencia: new Date().toISOString(), registro_id: crypto.randomUUID() };
+      setPendiente(payload);
+      const result = await api.post<Visita>(`/visitas/pendiente/${encodeURIComponent(condominioId)}`, payload, token, AbortSignal.timeout(20000));
+      setVisita(result); setPendiente(null);
     } catch (err: unknown) {
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) setPendiente(null);
       setError(err instanceof Error ? err.message : JSON.stringify(err));
     } finally {
-      setLoading(false);
+      lock.current = false; setLoading(false);
     }
   };
 
   return (
     <div className="min-h-screen bg-gray-950 text-white">
       <header className="border-b border-gray-800 px-4 py-3 flex items-center gap-3">
-        <button onClick={() => router.back()} className="text-gray-400 hover:text-white">←</button>
-        <h1 className="text-lg font-bold">Registrar Visita</h1>
+        <button disabled={loading} onClick={() => router.back()} className="text-gray-400 hover:text-white">←</button>
+        <h1 className="text-lg font-bold">Visita sin prerregistro</h1>
       </header>
 
       <main className="p-4 max-w-md mx-auto">
+        {visita ? <RegistroCasetaPendiente visitaInicial={visita} /> : <>
+        <p className="text-sm text-gray-300">Primero guarda la visita pendiente. Después captura la identificación y confirma la entrada cuando tenga permiso.</p>
         <form onSubmit={submit} className="space-y-4 mt-2">
+          <fieldset disabled={loading || !!pendiente} className="space-y-4 disabled:opacity-60">
 
           {/* Condominio */}
           <div>
@@ -109,6 +121,8 @@ export default function NuevaVisitaClient({ initialDestino = "", initialCondomin
             <label className="text-xs text-gray-400 mb-1 block">Nombre del visitante *</label>
             <input
               required
+              minLength={2}
+              maxLength={200}
               type="text"
               placeholder="Ej. Juan Pérez"
               value={form.nombre_visitante}
@@ -165,7 +179,7 @@ export default function NuevaVisitaClient({ initialDestino = "", initialCondomin
 
           <CampoProposito value={form.proposito} onChange={v => set("proposito", v)} required={!!(aplica && reglas?.exigir_proposito)} />
           {reglasError && <p role="alert" className="text-yellow-300 text-sm">No se pudieron consultar las reglas. El servidor las verificará al registrar.</p>}
-          {requiereAutorizacion && <p role="status" className="text-yellow-300 text-sm">Se exige autorización previa. El residente puede preregistrar la visita; la administración puede autorizar una visita pendiente. Valida después su QR o registra la entrada de la visita autorizada.</p>}
+          {requiereAutorizacion && <p role="status" className="text-yellow-300 text-sm">Podrás guardar la visita pendiente y sus fotos. Antes de confirmar la entrada se requiere autorización del residente o administración.</p>}
 
           {/* Placa (opcional) */}
           <div>
@@ -179,16 +193,18 @@ export default function NuevaVisitaClient({ initialDestino = "", initialCondomin
             />
           </div>
 
-          {error && <p className="text-red-400 text-sm">{error}</p>}
+          </fieldset>
+          {error && <p role="alert" className="text-red-400 text-sm">{error}{pendiente && " Reintenta este mismo registro; se conservará su identificador para evitar duplicados."}</p>}
 
           <button
             type="submit"
-            disabled={loading || catalogLoading || !!catalogError || !form.destino_id || requiereAutorizacion}
+            disabled={loading || catalogLoading || !!catalogError || !form.destino_id}
             className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold py-3 rounded-xl text-sm mt-2"
           >
-            {loading ? "Registrando..." : "Registrar Entrada"}
+            {loading ? "Guardando visita pendiente…" : pendiente ? "Reintentar registro pendiente" : "Guardar visita y capturar identificación"}
           </button>
         </form>
+        </>}
       </main>
     </div>
   );

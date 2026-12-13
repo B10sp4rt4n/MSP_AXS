@@ -5,6 +5,7 @@ import { useAuth } from "@clerk/nextjs";
 import { api } from "@/lib/api";
 
 export interface Reglas {
+  exigir_identificacion_sin_preregistro?: boolean;
   foto_salida?: "bajo_demanda" | "siempre_visible" | "deshabilitada";
   exigir_proposito: boolean;
   exigir_autorizacion: boolean;
@@ -94,6 +95,13 @@ export default function ConfigurarReglasAcceso({ condominioId }: { condominioId:
         </label>)}
       </fieldset>
     </fieldset>
+    <label className="flex gap-3 items-start"><input type="checkbox" disabled={saving}
+      checked={!!actual.exigir_identificacion_sin_preregistro}
+      onChange={e => { setEdit({ ...actual, exigir_identificacion_sin_preregistro: e.target.checked }); setMessage(""); }} />
+      <span>Exigir frente y reverso de identificación para entradas sin prerregistro con QR
+        <span className="block text-sm text-gray-400">El servidor comprobará ambas fotos guardadas antes de registrar la entrada.</span>
+      </span>
+    </label>
     <label className="block space-y-2">Foto de evidencia de salida
       <select aria-label="Foto de evidencia de salida" disabled={saving} value={actual.foto_salida ?? "bajo_demanda"}
         onChange={e => { setEdit({ ...actual, foto_salida: e.target.value as Reglas["foto_salida"] }); setMessage(""); }}

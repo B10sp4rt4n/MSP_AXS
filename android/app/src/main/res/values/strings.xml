@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">AXS</string>
+    <string name="asset_statements">[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"web","site":"https://axs-services-frontend-production.up.railway.app"}},{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"web","site":"https://app.axs-mx.com"}}]</string>
+    <string-array name="trusted_origins"><item>https://axs-services-frontend-production.up.railway.app</item><item>https://app.axs-mx.com</item></string-array>
+    <color name="axs_purple">#8B2CFF</color><color name="axs_dark">#080B14</color><color name="axs_lime">#E5FF00</color>
+</resources>

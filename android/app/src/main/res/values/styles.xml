@@ -1,0 +1,5 @@
+<resources><style name="AxsTheme" parent="android:style/Theme.Material.NoActionBar">
+    <item name="android:fontFamily">sans</item><item name="android:colorAccent">@color/axs_lime</item>
+    <item name="android:windowLightStatusBar">false</item><item name="android:statusBarColor">@color/axs_purple</item>
+    <item name="android:navigationBarColor">@color/axs_dark</item><item name="android:windowBackground">@color/axs_dark</item>
+</style></resources>
