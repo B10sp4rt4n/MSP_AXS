@@ -6,7 +6,7 @@ does not enter lifespan, so this check starts no delivery/audit workers.
 import logging
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -76,8 +76,8 @@ def main():
     else:
         actual = next((v for v in rows if v["visita_id"] == pilot_visit.visita_id), None)
         if (actual is None or not actual["entrada_registrada_en"] or not actual["salida_registrada_en"]
-                or datetime.fromisoformat(actual["entrada_registrada_en"]) != pilot_visit.entrada_registrada_en
-                or datetime.fromisoformat(actual["salida_registrada_en"]) != pilot_visit.salida_registrada_en):
+                or datetime.fromisoformat(actual["entrada_registrada_en"]) != pilot_visit.entrada_registrada_en.replace(tzinfo=timezone.utc)
+                or datetime.fromisoformat(actual["salida_registrada_en"]) != pilot_visit.salida_registrada_en.replace(tzinfo=timezone.utc)):
             raise RuntimeError("Resident history does not match the pilot guard log")
     if client.get("/visitas/movimientos-residente/axs_demo_condo_a",
                   headers={"Authorization": "Bearer " + token}).status_code not in (403, 404):
