@@ -15,7 +15,7 @@ from backend.db.gov import get_gov_db
 from backend.core.scope.msp_boundary import require_condominio
 from backend.core.tenant.context import _set_postgres_tenant
 from backend.services.alexa_request import verify_request, SKILL_EVENTS
-from backend.services import alexa_linking
+from backend.services import alexa_linking, alexa_pilot_history
 from backend.services.event_outbox import contexto_evento, encolar_evento
 from backend.services.security_outbox import guardar_intento
 
@@ -67,14 +67,17 @@ def consultar(envelope, request, db, db_gov):
     if kind != 'LaunchRequest' and not (kind == 'IntentRequest' and intent == 'ConsultarVisitaIntent'):
         return speech('Para consultar tu última visita, di: Alexa, abre mis visitas.')
     now = datetime.now(timezone.utc)
-    movement_time = func.coalesce(Visita.salida_registrada_en, Visita.entrada_registrada_en)
-    visita = db.query(Visita).filter(
-        Visita.condominio_id == tenant, Visita.destino_id == house,
-        Visita.destino_tipo == 'vivienda',
-        Visita.estado.in_(['entrada_registrada', 'salida_registrada']),
-        movement_time >= (now - timedelta(hours=24)).replace(tzinfo=None),
-        movement_time <= now.replace(tzinfo=None),
-    ).order_by(movement_time.desc(), Visita.visita_id).first()
+    if alexa_pilot_history.selected(usuario, tenant, house):
+        visita = alexa_pilot_history.latest_movement()
+    else:
+        movement_time = func.coalesce(Visita.salida_registrada_en, Visita.entrada_registrada_en)
+        visita = db.query(Visita).filter(
+            Visita.condominio_id == tenant, Visita.destino_id == house,
+            Visita.destino_tipo == 'vivienda',
+            Visita.estado.in_(['entrada_registrada', 'salida_registrada']),
+            movement_time >= (now - timedelta(hours=24)).replace(tzinfo=None),
+            movement_time <= now.replace(tzinfo=None),
+        ).order_by(movement_time.desc(), Visita.visita_id).first()
     if visita is None:
         answer = speech('No hay entradas ni salidas registradas para tu vivienda en las últimas veinticuatro horas.')
     else:
