@@ -7,7 +7,51 @@ const mocks={
  'next/navigation':`const React=require('react');const subscribe=cb=>{window.addEventListener('route',cb);return()=>window.removeEventListener('route',cb)};exports.useSearchParams=()=>new URLSearchParams(React.useSyncExternalStore(subscribe,()=>location.search));exports.useRouter=()=>({replace:url=>{history.replaceState({},'',url);window.dispatchEvent(new Event('route'))}});`,
  '@/components/SolicitudesAcceso':`exports.default=()=>null;`,
  '@/components/ReglasAcceso':`exports.AutorizarVisita=()=>null;exports.CampoProposito=()=>null;exports.useReglasAcceso=()=>({reglas:{exigir_proposito:false,tipos_visita:['visita_personal']},error:''});`,
- '@/lib/api':`exports.api={get:async(p)=>{window.calls.push(p);if(window.apiFailure)throw Error('Consulta de prueba fallida');if(p==='/preregistro/reloj')return {utc:new Date().toISOString()};if(p.startsWith('/preregistro/qr/'))return {...window.syntheticQR,visita_id:p.split('/').at(-1)};if(p==='/auth/me')return {...window.profile};if(p==='/condominios/')return [{condominio_id:'pilot',nombre:'Residencial de prueba'}];if(p==='/notificaciones/configuracion')return {enabled:true,public_key:'BAAAAA'};if(p.startsWith('/visitas/movimientos-residente/'))return JSON.parse(JSON.stringify(window.historyVisits||window.visits));if(p.startsWith('/visitas/'))return JSON.parse(JSON.stringify(window.visits));throw Error(p)},post:async(p,b)=>{window.posts.push({p,b});if(p==='/preregistro/crear'){if(window.createFailure)throw Error('Respuesta de prueba perdida');return window.syntheticQR;}if(p.endsWith('/estado'))return {active:window.pushActive,include_name:window.includeName};if(p.endsWith('/suscripciones')){window.pushActive=true;window.includeName=b.include_name;return {active:true}}if(p.endsWith('/desactivar')){window.pushActive=false;return {active:false}}},patch:async(p)=>{if(window.cancelFailure)throw Error('Cancelación de prueba fallida');window.visits=window.visits.map(v=>p.includes(v.visita_id)?{...v,estado:'cancelada'}:v);return {status:'ok'}}};`,
+ '@/lib/api':`
+ class ApiError extends Error {
+   constructor(message, status) { super(message); this.status = status; }
+ }
+ exports.ApiError = ApiError;
+ exports.api = {
+   get: async p => {
+     window.calls.push(p);
+     if(p==='/preregistro/reloj') return {utc:new Date().toISOString()};
+     if(p.startsWith('/preregistro/qr/')) return {...window.syntheticQR,visita_id:p.split('/').at(-1)};
+     if(p==='/auth/me') return {...window.profile};
+     if(p==='/condominios/?selector=true') return [{condominio_id:'pilot',nombre:'Residencial de prueba'}];
+     if(p==='/notificaciones/configuracion') return {enabled:true,public_key:'BAAAAA'};
+     if(p.startsWith('/visitas/movimientos-residente/')) {
+       const history = window.historyVisits || window.visits;
+       if(p.endsWith('?resumen=true')) {
+         if(window.holdSummary) await new Promise(resolve => {
+           window.releaseSummary = () => { window.holdSummary = false; resolve(); };
+         });
+         if(window.summaryError) throw new ApiError('La bitácora de caseta no está disponible.', 503);
+         if(window.scopeRevoked) throw new ApiError('Tu acceso a la vivienda ya no está vigente.', 403);
+         const last = history.find(v => v.salida_registrada_en);
+         return {
+           dentro: 0, entradas_hoy: 1, salidas_hoy: 1, revisar: 0,
+           ultimo: last ? {nombre_visitante:last.nombre_visitante,tipo:'Salida',fecha:last.salida_registrada_en} : null
+         };
+       }
+       return JSON.parse(JSON.stringify(history));
+     }
+     if(p.startsWith('/visitas/')) return JSON.parse(JSON.stringify(window.visits));
+     throw Error(p);
+   },
+   post: async(p,b) => {
+     window.posts.push({p,b});
+     if(p==='/preregistro/crear'){if(window.createFailure)throw Error('Respuesta de prueba perdida');return window.syntheticQR;}
+     if(p.endsWith('/estado'))return {active:window.pushActive,include_name:window.includeName};
+     if(p.endsWith('/suscripciones')){window.pushActive=true;window.includeName=b.include_name;return {active:true};}
+     if(p.endsWith('/desactivar')){window.pushActive=false;return {active:false};}
+   },
+   patch: async p => {
+     if(window.cancelFailure)throw Error('Cancelación de prueba fallida');
+     window.visits=window.visits.map(v=>p.includes(v.visita_id)?{...v,estado:'cancelada'}:v);
+     return {status:'ok'};
+   }
+ };`,
 };
 function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
  const candidate=name.startsWith('@/')?path.join(process.cwd(),'src',name.slice(2)):name.startsWith('.')?path.resolve(path.dirname(parent),name):null;
@@ -45,8 +89,30 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
  try{
    browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH||undefined});
    const context=await browser.newContext({viewport:{width:390,height:844}}),page=await context.newPage(),errors=[];
-   page.on('pageerror',e=>errors.push(e.message));await page.goto(url+'/dashboard/residente');
+   page.on('pageerror',e=>errors.push(e.message));
+   await page.addInitScript(()=>{window.holdSummary=true;});
+   await page.goto(url+'/dashboard/residente');
    await page.getByText('Hola, Ana').waitFor();
+   await page.waitForFunction(()=>typeof window.releaseSummary==='function');
+   const summaryPath='/visitas/movimientos-residente/pilot?resumen=true';
+   assert.deepEqual(await page.evaluate(()=>window.calls),['/auth/me','/condominios/?selector=true',summaryPath]);
+   assert.equal(await page.getByText('Aún no hay entradas o salidas registradas.').count(),0);
+   await page.evaluate(()=>window.releaseSummary());
+   await page.getByRole('button',{name:'1 Salidas hoy'}).waitFor();
+   await page.evaluate(()=>{window.summaryError=true;document.dispatchEvent(new Event('visibilitychange'));});
+   await page.getByRole('alert').filter({hasText:'La bitácora de caseta no está disponible.'}).waitFor();
+   assert.deepEqual(await page.evaluate(()=>window.calls.slice(3)),[summaryPath]);
+   assert.equal(await page.getByText('Aún no hay entradas o salidas registradas.').count(),0);
+   await page.evaluate(()=>{window.summaryError=false;});
+   await page.getByRole('button',{name:'Reintentar',exact:true}).click();
+   await page.getByRole('button',{name:'1 Salidas hoy'}).waitFor();
+   await page.evaluate(()=>{window.scopeRevoked=true;document.dispatchEvent(new Event('visibilitychange'));});
+   await page.getByRole('alert').filter({hasText:'Tu acceso a la vivienda ya no está vigente.'}).waitFor();
+   assert.equal(await page.getByText('Casa de prueba 101',{exact:true}).count(),0);
+   assert.equal(await page.getByRole('button',{name:/Salidas hoy/}).count(),0);
+   await page.evaluate(()=>{window.scopeRevoked=false;});
+   await page.getByRole('button',{name:'Reintentar',exact:true}).click();
+   await page.getByRole('button',{name:'1 Salidas hoy'}).waitFor();
    await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:15000});
    assert.equal(await page.evaluate(()=>window.permissionRequests),0);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
@@ -55,6 +121,7 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
    const nav=page.getByRole('navigation',{name:'Navegación del residente'});
    await nav.getByRole('button',{name:'Invitaciones',exact:true}).click();
    await page.getByText('Invitación de prueba',{exact:true}).waitFor();
+   assert.equal(await page.evaluate(()=>window.calls.at(-1)),'/visitas/mis-visitas/pilot');
    await page.getByRole('button',{name:'Ver y compartir QR'}).click();
    await page.getByAltText('QR de acceso de Invitación de prueba').waitFor();
    assert(await page.getByRole('button',{name:'Compartir QR',exact:true}).isVisible());
@@ -64,14 +131,18 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')) {
    await page.evaluate(()=>window.cancelFailure=false);await page.getByRole('button',{name:'Sí, cancelar visita'}).click();
    await page.getByText('No tienes invitaciones vigentes por llegar.').waitFor();
    await nav.getByRole('button',{name:'Movimientos',exact:true}).click();
+   await page.getByText('Visita de prueba',{exact:true}).first().waitFor();
+   assert.equal(await page.evaluate(()=>window.calls.at(-1)),'/visitas/movimientos-residente/pilot');
    assert.equal(await page.getByText('Visita de prueba',{exact:true}).count(),2);
    await page.getByText('Entrada registrada',{exact:true}).waitFor();await page.getByText('Salida registrada',{exact:true}).waitFor();
    await page.evaluate(()=>{window.historyVisits=[{...window.visits.find(v=>v.visita_id==='movement'),visita_id:'guard-only',nombre_visitante:'Movimiento desde caseta'}];document.dispatchEvent(new Event('visibilitychange'));});
    await page.getByText('Movimiento desde caseta',{exact:true}).first().waitFor();
    assert.equal(await page.getByText('Movimiento desde caseta',{exact:true}).count(),2);
    assert.equal(await page.getByText('Visita de prueba',{exact:true}).count(),0);
+   const readsBeforeHome=await page.evaluate(()=>window.calls.filter(path=>path.startsWith('/visitas/')).length);
    await nav.getByRole('button',{name:'Mi vivienda',exact:true}).click();
    await page.getByRole('button',{name:'Activar avisos',exact:true}).click();
+   assert.equal(await page.evaluate(()=>window.calls.filter(path=>path.startsWith('/visitas/')).length),readsBeforeHome);
    await page.getByText('Avisos activados en este dispositivo.').waitFor();
    assert.equal(await page.evaluate(()=>window.posts.find(r=>r.p.endsWith('/suscripciones')).b.include_name),false);
    await page.getByLabel('Mostrar nombre de la visita en el aviso').check();

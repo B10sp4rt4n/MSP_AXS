@@ -1,7 +1,30 @@
 import type { Visita } from "./types";
-import { instante } from "./presencia";
+import { instante, resumirPresencia } from "./presencia";
 
 export type ResidentTab = "inicio" | "invitaciones" | "movimientos" | "vivienda";
+
+export type ResumenResidente = {
+  dentro: number;
+  entradas_hoy: number;
+  salidas_hoy: number;
+  revisar: number;
+  ultimo: { nombre_visitante: string; tipo: "Entrada" | "Salida"; fecha: string } | null;
+};
+
+export function resumenResidente(visitas: Visita[], ahora: number): ResumenResidente {
+  const resumen = resumirPresencia(visitas, ahora);
+  return {
+    dentro: resumen.dentro.length,
+    entradas_hoy: resumen.entradasHoy,
+    salidas_hoy: resumen.salidasHoy,
+    revisar: resumen.revisar.length,
+    ultimo: resumen.ultimo && {
+      nombre_visitante: resumen.ultimo.visita.nombre_visitante,
+      tipo: resumen.ultimo.tipo,
+      fecha: resumen.ultimo.fecha,
+    },
+  };
+}
 export function residentTab(value: string | null): ResidentTab {
   return value === "invitaciones" || value === "movimientos" || value === "vivienda" ? value : "inicio";
 }

@@ -33,7 +33,7 @@ export default function NuevaVisitaClient({ initialDestino = "", initialCondomin
 
   useEffect(() => {
     const stored = initialCondominio || localStorage.getItem(CONDOMINIO_KEY) || "";
-    getToken().then(token => api.get<Condominio[]>("/condominios/", token!)).then((data) => {
+    getToken().then(token => api.get<Condominio[]>("/condominios/?selector=true", token!)).then((data) => {
       setCondominios(data);
       setCondominioId(data.find(c => c.condominio_id === stored)?.condominio_id || data[0]?.condominio_id || "");
     }).catch((e: unknown) => setError(e instanceof Error ? e.message : "Error al cargar condominios"));

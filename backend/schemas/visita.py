@@ -1,5 +1,6 @@
 from pydantic import BaseModel, ConfigDict, field_validator, Field
 from datetime import datetime, timezone
+from typing import Literal
 
 
 class VisitaBase(BaseModel):
@@ -56,3 +57,17 @@ class PreregistroCreate(BaseModel):
     solicitud_remota_id: str | None = None
     autorizacion_remota_hasta: datetime | None = None
     placa: str | None = None
+
+
+class UltimoMovimientoResidente(BaseModel):
+    nombre_visitante: str
+    tipo: Literal["Entrada", "Salida"]
+    fecha: datetime
+
+
+class ResumenMovimientosResidente(BaseModel):
+    dentro: int = 0
+    entradas_hoy: int = 0
+    salidas_hoy: int = 0
+    revisar: int = 0
+    ultimo: UltimoMovimientoResidente | None = None

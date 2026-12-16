@@ -1,5 +1,5 @@
 import base64
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -254,10 +254,63 @@ def test_live_history_endpoint_reads_caseta_without_copying_visits(client, db_se
     assert client.get("/visitas/movimientos-residente/other-household", headers=pilot.headers).status_code == 403
 
 
-def test_live_source_failure_is_not_an_empty_history(client, pilot, live_pilot, monkeypatch):
+def test_resumen_de_caseta_respeta_el_cambio_de_dia_en_mexico(client, db_session, pilot, live_pilot, monkeypatch):
+    from backend.services import visita_service
+
+    ahora = datetime(2026, 12, 12, 6, 15, tzinfo=timezone.utc)
+    monkeypatch.setattr(visita_service, "utc_now", lambda: ahora)
+    cruce = remote_visit(pilot, stamp=datetime(2026, 12, 12, 5, 59, 59))
+    abierta = SimpleNamespace(**vars(cruce))
+    abierta.nombre_visitante = "Visita de ayer"
+    abierta.entrada_registrada_en = datetime(2026, 12, 12, 5, 30)
+    abierta.salida_registrada_en = None
+    abierta.estado = "entrada_registrada"
+    monkeypatch.setattr(live_pilot, "read_source", lambda: [abierta, cruce])
+
+    url = f"/visitas/movimientos-residente/{pilot.user.condominio_id}?resumen=true"
+    response = client.get(url, headers=pilot.headers)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.json() == {
+        "dentro": 1, "entradas_hoy": 0, "salidas_hoy": 1, "revisar": 0,
+        "ultimo": {"tipo": "Salida", "nombre_visitante": "Caseta operativa", "fecha": "2026-12-12T06:00:00Z"},
+    }
+    pilot.scope.estado = ScopeStatus.REVOCADO
+    db_session.commit()
+    assert client.get(url, headers=pilot.headers).status_code == 403
+
+
+def test_resumen_local_restringe_vivienda_y_conserva_alerta_horaria(client, db_session, pilot, monkeypatch):
+    from backend.services import visita_service
+
+    ahora = datetime(2026, 12, 12, 18, tzinfo=timezone.utc)
+    monkeypatch.setattr(visita_service, "utc_now", lambda: ahora)
+    for visita_id, vivienda, entrada in [
+        ("own", pilot.house.numero, datetime(2026, 12, 12, 17)),
+        ("future", pilot.house.numero, datetime(2026, 12, 12, 19)),
+        ("neighbor", "102", datetime(2026, 12, 12, 17, 30)),
+    ]:
+        db_session.add(Visita(
+            visita_id=visita_id, condominio_id=pilot.user.condominio_id, casa_unidad=vivienda,
+            nombre_visitante=visita_id, tipo_visita="eventual",
+            estado="entrada_registrada", entrada_registrada_en=entrada,
+        ))
+    db_session.commit()
+    response = client.get(
+        f"/visitas/movimientos-residente/{pilot.user.condominio_id}?resumen=true", headers=pilot.headers,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "dentro": 1, "entradas_hoy": 1, "salidas_hoy": 0, "revisar": 1,
+        "ultimo": {"tipo": "Entrada", "nombre_visitante": "own", "fecha": "2026-12-12T17:00:00Z"},
+    }
+
+
+@pytest.mark.parametrize("query", ["", "?resumen=true"])
+def test_live_source_failure_is_not_an_empty_history(client, pilot, live_pilot, monkeypatch, query):
     def unavailable(): raise TimeoutError("private source details")
     monkeypatch.setattr(live_pilot, "read_source", unavailable)
-    response = client.get(f"/visitas/movimientos-residente/{pilot.user.condominio_id}", headers=pilot.headers)
+    response = client.get(f"/visitas/movimientos-residente/{pilot.user.condominio_id}{query}", headers=pilot.headers)
     assert response.status_code == 503
     assert "private source" not in response.text
 

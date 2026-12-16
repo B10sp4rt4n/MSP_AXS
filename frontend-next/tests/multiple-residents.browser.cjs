@@ -5,9 +5,9 @@ const modules = [], ids = new Map();
 const mocks = {
   'next/navigation': `exports.useRouter=()=>({push:()=>{}});`,
   '@clerk/nextjs': `const getToken=async()=>'synthetic';exports.useAuth=()=>({getToken});`,
-  '@/lib/api': `const residents=[{usuario_id:'one',nombre:'Ana',email:'ana@example.test',rol:'RESIDENTE'}];exports.api={get:async p=>p==='/condominios/'?[{condominio_id:'a',nombre:'Condominio A'}]:p.endsWith('/casas')?{total_casas:1,casas:[{casa_id:'home',numero:'101',tipo:'casa',residente:residents[0],residentes:[...residents]}]}:[],post:async(p,body)=>{window.saved={p,body};residents.push({usuario_id:'two',rol:'RESIDENTE',...body});}};`,
+  '@/lib/api': `const residents=[{usuario_id:'one',nombre:'Ana',email:'ana@example.test',rol:'RESIDENTE'}];exports.api={get:async p=>p==='/condominios/?selector=true'?[{condominio_id:'a',nombre:'Condominio A'}]:p.endsWith('/casas')?{total_casas:1,casas:[{casa_id:'home',numero:'101',tipo:'casa',residente:residents[0],residentes:[...residents]}]}:[],post:async(p,body)=>{window.saved={p,body};residents.push({usuario_id:'two',rol:'RESIDENTE',...body});}};`,
 };
-for (const component of ['ReglasAcceso','Bitacora','ReportesOperacion','UsuariosCondominio']) {
+for (const component of ['ReglasAcceso','Bitacora','ReportesOperacion','UsuariosCondominio','TreasuryEntry']) {
   mocks['@/components/'+component] = 'exports.default=()=>null;exports.AutorizarVisita=()=>null;';
 }
 function bundle(name, parent=path.join(process.cwd(),'entry.js')) {
@@ -26,7 +26,7 @@ function bundle(name, parent=path.join(process.cwd(),'entry.js')) {
   const react=bundle('react'), dom=bundle('react-dom/client');
   const component=bundle(path.join(process.cwd(),'src/app/dashboard/admin/AdminClient.tsx'));
   const script=`const mods=[${modules.join(',')}],cache={};function require(id){if(!cache[id]){const m={exports:{}};cache[id]=m;mods[id](require,m,m.exports)}return cache[id].exports}require(${dom}).createRoot(document.getElementById('root')).render(require(${react}).createElement(require(${component}).default));`;
-  const browser=await chromium.launch({headless:true});
+  const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH||undefined});
   try {
     const page=await browser.newPage({viewport:{width:390,height:844}});
     await page.route('**/*', route=>route.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
