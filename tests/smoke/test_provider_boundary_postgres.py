@@ -137,6 +137,9 @@ def test_proveedores_http_cruces_revocacion_y_auditoria(db_gov_session, monkeypa
                 assert {r["msp_id"] for r in client.get("/msps/", headers=headers[m]).json()} == {m}
                 assert {r["condominio_id"] for r in client.get(
                     "/condominios/", headers=headers[m]).json()} == {m + "1"}
+                assert client.get("/condominios/?selector=true", headers=headers[m]).json() == [
+                    {"condominio_id": m + "1", "nombre": m},
+                ]
                 own = client.get("/condominios/" + m + "1/usuarios", headers=headers[m])
                 assert own.status_code == 200
                 assert {r["usuario_id"] for r in own.json()} == {"target_" + m}
@@ -165,6 +168,7 @@ def test_proveedores_http_cruces_revocacion_y_auditoria(db_gov_session, monkeypa
             assert client.get("/auth/me", headers=old_token).status_code == 200  # sesión aún válida
             assert client.get("/msps/", headers=old_token).json() == []
             assert client.get("/condominios/", headers=old_token).json() == []
+            assert client.get("/condominios/?selector=true", headers=old_token).json() == []
             denied("a", "GET", "/condominios/a1/usuarios")
             denied("a", "PATCH", "/visitas/v_a/salida?condominio_id=a1")
             denied("a", "POST", "/condominios/a1/casas", {"numero": "Blocked", "tipo": "casa"})
