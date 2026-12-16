@@ -67,9 +67,12 @@ class CasaFullResponse(BaseModel):
     residente: Optional[ResidenteBasico] = None
 
 
-class CondominioResponse(BaseModel):
+class CondominioOpcion(BaseModel):
     condominio_id: str
     nombre: str
+
+
+class CondominioResponse(CondominioOpcion):
     msp_id: str
     total_usuarios: int = 0
     total_residentes: int = 0
@@ -103,12 +106,13 @@ def configurar_reglas_acceso(condominio_id: str, data: ReglasAcceso, request: Re
     return data
 
 
-@router.get("/", response_model=List[CondominioResponse])
+@router.get("/", response_model=list[CondominioResponse] | list[CondominioOpcion])
 def list_condominios(
     msp_id: Optional[str] = None,
     db: Session = Depends(get_core_db),
     db_gov: Session = Depends(get_gov_db),
-    usuario: Usuario = Depends(get_current_user)
+    usuario: Usuario = Depends(get_current_user),
+    selector: bool = False,
 ):
     """Lista condominios accesibles para el usuario autenticado."""
     # El directorio residencial nunca revela tenants corporativos.
@@ -130,6 +134,13 @@ def list_condominios(
             Condominio.msp_id.in_(msp_ids),
             Condominio.condominio_id.in_(scoped_tenants),
         ))
+    if selector:
+        return [
+            CondominioOpcion(condominio_id=condominio_id, nombre=nombre)
+            for condominio_id, nombre in query.with_entities(
+                Condominio.condominio_id, Condominio.nombre
+            ).all()
+        ]
     condominios = query.all()
     
     resultado = []
