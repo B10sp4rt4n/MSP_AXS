@@ -29,7 +29,7 @@ export default function AdminClient() {
   useEffect(() => {
     let active = true;
     const stored = localStorage.getItem(CONDOMINIO_KEY);
-    getToken().then(token => api.get<Condominio[]>("/condominios/", token!))
+    getToken().then(token => api.get<Condominio[]>("/condominios/?selector=true", token!))
       .then(data => {
         if (!active) return;
         setCondominios(data);
