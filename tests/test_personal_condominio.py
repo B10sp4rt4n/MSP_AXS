@@ -278,3 +278,15 @@ def test_total_residentes_cuenta_personas_no_viviendas(client, people):
     assert rows[0]["total_residentes"] == 3
     assert rows[0]["total_usuarios"] == 5
     assert len(rows[0]["casas"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("identity", "role"),
+    [("msp", "MSP_ADMIN"), ("admin", "ADMIN_CONDOMINIO"), ("guard", "GUARDIA"), ("resident", "RESIDENTE")],
+)
+def test_selector_proyecta_solo_condominios_autorizados(client, people, identity, role):
+    auth = headers(identity, role)
+    response = client.get("/condominios/?selector=true", headers=auth)
+    assert response.status_code == 200, response.text
+    assert response.json() == [{"condominio_id": "a1", "nombre": "a"}]
+    assert client.get("/condominios/?selector=true&msp_id=b", headers=auth).json() == []

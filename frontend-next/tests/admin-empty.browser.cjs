@@ -5,9 +5,9 @@ const modules = [], ids = new Map();
 const mocks = {
   'next/navigation': `exports.useRouter=()=>({push:()=>{}});`,
   '@clerk/nextjs': `const getToken=async()=>'synthetic';exports.useAuth=()=>({getToken});`,
-  '@/lib/api': `exports.api={get:async p=>{window.calls.push(p);if(p!='/condominios/')return [];return new Promise((resolve,reject)=>{window.finish=()=>window.mode==='error'?reject(Error('offline')):resolve(window.mode==='empty'?[]:[{condominio_id:'a',nombre:'Condominio A'}]);});}};`,
+  '@/lib/api': `exports.api={get:async p=>{window.calls.push(p);if(p!='/condominios/?selector=true')return [];return new Promise((resolve,reject)=>{window.finish=()=>window.mode==='error'?reject(Error('offline')):resolve(window.mode==='empty'?[]:[{condominio_id:'a',nombre:'Condominio A'}]);});}};`,
 };
-for (const component of ['ReglasAcceso','Bitacora','ReportesOperacion','UsuariosCondominio']) {
+for (const component of ['ReglasAcceso','Bitacora','ReportesOperacion','UsuariosCondominio','TreasuryEntry']) {
   mocks['@/components/'+component] = 'exports.default=()=>null;exports.AutorizarVisita=()=>null;';
 }
 function bundle(name, parent=path.join(process.cwd(),'entry.js')) {
@@ -26,7 +26,7 @@ function bundle(name, parent=path.join(process.cwd(),'entry.js')) {
   const react=bundle('react'), dom=bundle('react-dom/client');
   const component=bundle(path.join(process.cwd(),'src/app/dashboard/admin/AdminClient.tsx'));
   const script=`const mods=[${modules.join(',')}],cache={};function require(id){if(!cache[id]){const m={exports:{}};cache[id]=m;mods[id](require,m,m.exports)}return cache[id].exports}require(${dom}).createRoot(document.getElementById('root')).render(require(${react}).createElement(require(${component}).default));`;
-  const browser=await chromium.launch({headless:true});
+  const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH||undefined});
   try {
     const page=await browser.newPage({viewport:{width:390,height:844}});
     await page.route('**/*', route=>route.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
@@ -39,7 +39,7 @@ function bundle(name, parent=path.join(process.cwd(),'entry.js')) {
     await page.evaluate(()=>window.finish());
     await page.getByText('Sin condominios asignados',{exact:true}).waitFor();
     assert.equal(await page.getByLabel('Condominio').isDisabled(),true);
-    assert.deepEqual(await page.evaluate(()=>window.calls),['/condominios/']);
+    assert.deepEqual(await page.evaluate(()=>window.calls),['/condominios/?selector=true']);
     await page.evaluate(()=>{window.mode='error';window.finish=null;});
     await page.getByRole('button',{name:'Actualizar accesos'}).click();
     await page.waitForFunction(()=>typeof window.finish==='function');

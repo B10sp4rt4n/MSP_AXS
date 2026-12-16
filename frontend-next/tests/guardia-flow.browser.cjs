@@ -6,7 +6,7 @@ const mocks={
  '@/components/IdentificacionVisita':`exports.default=()=>null;`,
  '@/lib/api':`exports.api={get:async p=>{window.calls.push(p);
  if(p.startsWith('/solicitudes-acceso/'))return [];
- if(p==='/condominios/')return [{condominio_id:'a',nombre:'Caseta A'},{condominio_id:'b',nombre:'Caseta B'}];
+ if(p==='/condominios/?selector=true')return [{condominio_id:'a',nombre:'Caseta A'},{condominio_id:'b',nombre:'Caseta B'}];
  if(p.endsWith('/casas'))return {casas:[{casa_id:'home24',numero:'24',tipo:'casa',residentes:[{nombre:'Laura Gómez'}]}, {casa_id:'home25',numero:'25',tipo:'casa',residentes:[{nombre:'Laura González'}]}, {casa_id:'home30',numero:'30',tipo:'casa',residentes:[{nombre:'Pedro Hogar'}]}]};
  if(p.includes('reglas-acceso'))return {exigir_autorizacion:true,exigir_proposito:true,tipos_visita:['eventual'],foto_salida:window.photoMode};
  if(p.includes('/condominio/'))return window.rows;
@@ -32,7 +32,7 @@ function bundle(name, parent=path.join(process.cwd(),'entry.js')) {
 (async()=>{
  const react=bundle('react'),dom=bundle('react-dom/client'),component=bundle(path.join(process.cwd(),'src/app/dashboard/guardia/GuardiaClient.tsx'));
  const script=`const mods=[${modules.join(',')}],cache={};function require(id){if(!cache[id]){const m={exports:{}};cache[id]=m;mods[id](require,m,m.exports)}return cache[id].exports}require(${dom}).createRoot(document.getElementById('root')).render(require(${react}).createElement(require(${component}).default));`;
- const browser=await chromium.launch({headless:true});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH||undefined});
  try{
   const page=await browser.newPage({viewport:{width:390,height:844}});
   page.on('pageerror', e=>console.error('Browser error:',e.message));

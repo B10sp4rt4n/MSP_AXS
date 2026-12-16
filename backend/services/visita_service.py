@@ -4,9 +4,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from datetime import datetime, timedelta
 from typing import Any, Optional
 import uuid
+from zoneinfo import ZoneInfo
 
 from backend.db.core import Visita, Evidencia, Casa
+from backend.schemas.visita import ResumenMovimientosResidente, UltimoMovimientoResidente
 from backend.services.event_outbox import encolar_visita
+from backend.services.qr_service import as_utc, utc_now
 from backend.services.reglas_acceso import validar_reglas, obtener_reglas
 from fastapi import HTTPException
 from ..utils.hash_tools import calcular_hash_sha256
@@ -268,8 +271,8 @@ def crear_desde_preregistro(db: Session, data: Any, usuario: Any, *, destino: di
 # ---------------------------------------------------------
 # Obtener visitas de residente
 # ---------------------------------------------------------
-def obtener_visitas_residente(db: Session, condominio_id: str, casa_unidad: str):
-    return (
+def obtener_visitas_residente(db: Session, condominio_id: str, casa_unidad: str | None, *, resumen: bool = False):
+    query = (
         db.query(Visita)
         .filter(
             Visita.condominio_id == condominio_id,
@@ -277,8 +280,46 @@ def obtener_visitas_residente(db: Session, condominio_id: str, casa_unidad: str)
             or_(Visita.destino_tipo == "vivienda", Visita.destino_tipo.is_(None)),
         )
         .order_by(Visita.vigencia.desc())
-        .all()
     )
+    if resumen:
+        query = query.with_entities(
+            Visita.nombre_visitante, Visita.estado, Visita.entrada_registrada_en, Visita.salida_registrada_en,
+        )
+    return query.all()
+
+
+def resumir_movimientos_residente(visitas, *, ahora: datetime | None = None) -> ResumenMovimientosResidente:
+    # Match the calendar day shown in caseta, including historical naive UTC timestamps.
+    ahora = as_utc(ahora) if ahora is not None else utc_now()
+    zona = ZoneInfo("America/Mexico_City")
+    hoy = ahora.astimezone(zona).date()
+    resumen = ResumenMovimientosResidente()
+    for visita in visitas:
+        entrada = as_utc(visita.entrada_registrada_en) if visita.entrada_registrada_en is not None else None
+        salida = as_utc(visita.salida_registrada_en) if visita.salida_registrada_en is not None else None
+        inconsistente = (
+            (entrada is not None and entrada > ahora)
+            or (salida is not None and (salida > ahora or entrada is None or salida < entrada))
+            or (visita.estado == "entrada_registrada" and (entrada is None or salida is not None))
+            or (visita.estado == "salida_registrada" and salida is None)
+            or (entrada is not None and salida is None and visita.estado != "entrada_registrada")
+        )
+        if inconsistente:
+            resumen.revisar += 1
+            continue
+        if entrada is not None:
+            resumen.dentro += salida is None
+            resumen.entradas_hoy += entrada.astimezone(zona).date() == hoy
+        if salida is not None:
+            resumen.salidas_hoy += salida.astimezone(zona).date() == hoy
+        ultimo = salida or entrada
+        if ultimo is not None and (resumen.ultimo is None or ultimo > resumen.ultimo.fecha):
+            resumen.ultimo = UltimoMovimientoResidente(
+                nombre_visitante=visita.nombre_visitante,
+                tipo="Salida" if salida is not None else "Entrada",
+                fecha=ultimo,
+            )
+    return resumen
 
 
 # ---------------------------------------------------------

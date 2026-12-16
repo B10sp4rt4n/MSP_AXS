@@ -7,7 +7,7 @@ const mocks={
 'next/navigation':`exports.useRouter=()=>({push:()=>{},back:()=>{}});`,
 '@/lib/api':`exports.api={get:async p=>{
  if(p==='/auth/me'){if(window.profileError)throw Error('Profile unavailable');return {rol:window.role,condominio_id:'a1'}}
- if(p==='/condominios/')return [{condominio_id:'a1',nombre:'Alpha'},{condominio_id:'b1',nombre:'Beta'}];
+ if(p==='/condominios/?selector=true')return [{condominio_id:'a1',nombre:'Alpha'},{condominio_id:'b1',nombre:'Beta'}];
  if(p==='/preregistro/reloj')return {utc:new Date().toISOString()};
  if(p.endsWith('/reglas-acceso')){if(window.rulesError)throw Error('Rules unavailable');return {exigir_proposito:false,exigir_autorizacion:true,tipos_visita:[]}}
  if(p.endsWith('/destinos')){if(window.delayA&&p.includes('/a1/'))await new Promise(r=>window.releaseA=r);return [{destino_id:p.includes('/a1/')?'home-a':'home-b',nombre:'Synthetic home'}]}
@@ -24,7 +24,7 @@ function bundle(name,parent=path.join(process.cwd(),'entry.js')){
 (async()=>{
  const r=bundle('react'),d=bundle('react-dom/client'),c=bundle(path.join(process.cwd(),'src/app/dashboard/residente/nueva/PreregistroClient.tsx'));
  const js=`const mods=[${modules.join(',')}],cache={};function require(id){if(!cache[id]){const m={exports:{}};cache[id]=m;mods[id](require,m,m.exports)}return cache[id].exports}require(${d}).createRoot(document.getElementById('root')).render(require(${r}).createElement(require(${c}).default));`;
- const browser=await chromium.launch({headless:true});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH||undefined});
  try {
  async function pageFor(role,flags={}) {
   const page=await browser.newPage();

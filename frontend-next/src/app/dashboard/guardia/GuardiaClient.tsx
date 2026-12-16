@@ -22,7 +22,7 @@ export default function GuardiaClient({ initialMode = null }: { initialMode?: Op
       try {
         const token = await getToken();
         if (!token) throw new Error("Tu sesión terminó. Vuelve a iniciar sesión.");
-        const data = await api.get<Condominio[]>("/condominios/", token, AbortSignal.timeout(20000));
+        const data = await api.get<Condominio[]>("/condominios/?selector=true", token, AbortSignal.timeout(20000));
         let stored = "";
         try { stored = localStorage.getItem("axs_condominio_id") || ""; } catch { /* Storage may be unavailable. */ }
         if (active) { setCondominios(data); setCondominioId(data.find(c => c.condominio_id === stored)?.condominio_id || data[0]?.condominio_id || ""); }

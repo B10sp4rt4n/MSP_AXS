@@ -28,7 +28,7 @@ from backend.core.scope.msp_boundary import require_visita, authorized_tenant_co
 from backend.services import visita_service
 from backend.services.alexa_notifications import programar_aviso
 from backend.services.event_outbox import contexto_evento, rechazar_operacion
-from backend.schemas.visita import VisitaCreate, VisitaResponse
+from backend.schemas.visita import ResumenMovimientosResidente, VisitaCreate, VisitaResponse
 from backend.schemas.reglas_acceso import AutorizarVisita
 from backend.services.reglas_acceso import validar_reglas, obtener_reglas
 from datetime import datetime
@@ -159,22 +159,25 @@ def crear_visita_legacy(
 # ═══════════════════════════════════════════════════════════════════════════
 # ENDPOINTS PENDIENTES DE MIGRACIÓN (usan verificar_rol - DEPRECADO)
 # ═══════════════════════════════════════════════════════════════════════════
-@router.get("/movimientos-residente/{condominio_id}", response_model=List[VisitaResponse])
+@router.get("/movimientos-residente/{condominio_id}", response_model=list[VisitaResponse] | ResumenMovimientosResidente)
 def movimientos_residente(
     condominio_id: str,
     response: Response,
     db: Session = Depends(get_core_db),
     current_user: Usuario = Depends(get_current_user),
     _tenant: str = Depends(authorized_tenant_context(AccessLevel.RESIDENTE)),
+    resumen: bool = False,
 ):
     response.headers["Cache-Control"] = "private, no-store"
     from backend.services.resident_live_history import history
     if current_user.rol == "RESIDENTE" and condominio_id != current_user.condominio_id:
         raise SecurityDenial(403, "No autorizado para esta vivienda", reason="RESIDENCE_DENIED")
-    live = history(db, current_user)
-    if live is not None:
-        return live
-    return visita_service.obtener_visitas_residente(db, condominio_id, current_user.casa_unidad)
+    visitas = history(db, current_user)
+    if visitas is None:
+        visitas = visita_service.obtener_visitas_residente(
+            db, condominio_id, current_user.casa_unidad, resumen=resumen,
+        )
+    return visita_service.resumir_movimientos_residente(visitas) if resumen else visitas
 
 
 @router.get("/mis-visitas/{condominio_id}", response_model=List[VisitaResponse])

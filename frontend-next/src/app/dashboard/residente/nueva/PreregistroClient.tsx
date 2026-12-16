@@ -50,7 +50,7 @@ function PreregistroForm() {
       if (!token) throw new Error("Sin sesión");
       const me = await api.get<{ rol: string; condominio_id: string | null }>("/auth/me", token);
       const condos = ["MSP_ADMIN", "ADMIN_CONDOMINIO"].includes(me.rol)
-        ? await api.get<{ condominio_id: string; nombre: string }[]>("/condominios/", token) : [];
+        ? await api.get<{ condominio_id: string; nombre: string }[]>("/condominios/?selector=true", token) : [];
       if (active) { setPerfil(me); setCondominios(condos); }
     }
     cargar().catch(e => { if (active) setPerfilError(e instanceof Error ? e.message : "No se pudo verificar tu cuenta"); });
