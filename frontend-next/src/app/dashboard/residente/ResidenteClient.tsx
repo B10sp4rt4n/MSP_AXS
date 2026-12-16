@@ -28,7 +28,7 @@ export default function ResidenteClient() {
     setError("");
     setLoading(true);
     const stored = localStorage.getItem(CONDOMINIO_KEY) || "";
-    getToken().then(token => api.get<Condominio[]>("/condominios/", token!))
+    getToken().then(token => api.get<Condominio[]>("/condominios/?selector=true", token!))
       .then(data => {
         setCondominios(data);
         const id = data.find(c => c.condominio_id === stored)?.condominio_id
