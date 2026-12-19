@@ -32,7 +32,7 @@ function bundle(name, parent=path.join(process.cwd(),'entry.js')) {
 (async()=>{
  const react=bundle('react'),dom=bundle('react-dom/client'),component=bundle(path.join(process.cwd(),'src/app/dashboard/guardia/GuardiaClient.tsx'));
  const script=`const mods=[${modules.join(',')}],cache={};function require(id){if(!cache[id]){const m={exports:{}};cache[id]=m;mods[id](require,m,m.exports)}return cache[id].exports}require(${dom}).createRoot(document.getElementById('root')).render(require(${react}).createElement(require(${component}).default));`;
- const browser=await chromium.launch({headless:true});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined});
  try{
   const page=await browser.newPage({viewport:{width:390,height:844}});
   page.on('pageerror', e=>console.error('Browser error:',e.message));
@@ -145,6 +145,23 @@ function bundle(name, parent=path.join(process.cwd(),'entry.js')) {
   assert.equal(await page.evaluate(()=>window.writes),1);
   assert.equal(await page.evaluate(()=>window.photoWrites),2);
   assert.equal(await page.evaluate(()=>new Set(window.captures).size),1);
+  // Cancelled records remain readable in history with their actual state.
+  await open();
+  await page.evaluate(()=>window.rows.push({...window.rows[0],visita_id:'cancelled',nombre_visitante:'Andres Fernandez',estado:'cancelada',entrada_registrada_en:null,salida_registrada_en:null,qr_token:null}));
+  await page.getByLabel('Nombre del residente, casa o lugar').fill('24');
+  await page.getByRole('button',{name:/Elegir Casa 24: Laura Gómez/}).click();
+  await page.getByLabel('Nombre del visitante o placa').fill('andres');
+  await page.getByRole('button',{name:'Buscar visita',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:/Andres Fernandez · 24/}).count(),0);
+  await page.getByLabel('No lo encuentro: revisar otros registros de esta casa').check();
+  const cancelled=page.getByRole('button',{name:/Andres Fernandez · 24/});
+  await cancelled.waitFor();
+  assert.ok((await cancelled.textContent()).includes('Visita cancelada'));
+  assert.ok(!(await cancelled.textContent()).includes('Visita pendiente de entrada'));
+  await cancelled.click();
+  await page.getByText('Esta visita está cancelada o finalizada. Solicita una nueva autorización.',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Confirmar entrada de Andres Fernandez',exact:true}).count(),0);
+  assert.equal(await page.evaluate(()=>window.writes),0);
   console.log('PASS: guided recovery, homonyms, plate, expired open visit, confirmed QR, uncertain response reconciliation without duplicate writes; exit photo modes, optionality and photo-only retry.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

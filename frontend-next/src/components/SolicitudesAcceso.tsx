@@ -20,6 +20,7 @@ const mensajes = {
   rechazada: "El residente rechazó el acceso. No permitas la entrada.",
   expirada: "La solicitud venció. No hay permiso vigente para entrar.",
   consumida: "Entrada registrada en caseta.",
+  finalizada: "Visita finalizada. Entrada y salida registradas.",
 };
 type Payload = { solicitud_id: string; destino_id: string; nombre_visitante: string; tipo_visita: string; proposito: string; visita_id?: string };
 
@@ -32,6 +33,8 @@ export default function SolicitudesAcceso({ condominioId, destinoId, visita, res
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [fresh, setFresh] = useState(false);
+  const [historial, setHistorial] = useState(false);
+  const [aviso, setAviso] = useState("");
   const [abierto, setAbierto] = useState(false);
   const [nombre, setNombre] = useState(visita?.nombre_visitante ?? "");
   const [proposito, setProposito] = useState(visita?.proposito ?? "");
@@ -107,43 +110,52 @@ export default function SolicitudesAcceso({ condominioId, destinoId, visita, res
     try {
       await api.post(`${base}/${decision.row.solicitud_id}/respuesta`,
         { decision: decision.valor, consentimiento: true }, await token(), AbortSignal.timeout(15000));
-      if (alive.current) setDecision(null);
+      if (alive.current) { setDecision(null); setAviso(decision.valor === "permitida" ? "Permiso registrado." : "Rechazo registrado. La solicitud está en el historial."); }
       await cargar();
     } catch (e) {
       if (alive.current) { setDecision(null); setFresh(false); setError(`${e instanceof Error ? e.message : "No se confirmó la respuesta"}. Actualiza para comprobar qué quedó registrado antes de responder otra vez.`); }
     } finally { lock.current = false; if (alive.current) setBusy(false); }
   }
-  // Caseta only needs requests that have not already resulted in an entry.
-  // Completed visits leave the live inbox; durable requests remain in history.
-  const visibles = rows.filter(r =>
-    !r.salida_registrada && (residente || (r.estado !== "consumida" && !r.entrada_registrada)) &&
-    (!destinoId || r.destino_id === destinoId) && (!visita || r.visita_id === visita.visita_id));
   const vigente = (r: Solicitud) => fresh && now > 0 && new Date(r.expira_en).getTime() > now;
+  const estadoActual = (r: Solicitud) => r.salida_registrada ? "finalizada" : r.entrada_registrada ? "consumida"
+    : ["pendiente", "permitida"].includes(r.estado) && now > 0 && !vigente(r) && fresh ? "expirada" : r.estado;
+  const enCurso = (r: Solicitud) => ["pendiente", "permitida"].includes(estadoActual(r))
+    || (residente && estadoActual(r) === "consumida");
+  const delDestino = rows.filter(r => (!destinoId || r.destino_id === destinoId) && (!visita || r.visita_id === visita.visita_id));
+  const actuales = delDestino.filter(enCurso), cerradas = delDestino.filter(r => !enCurso(r));
+  const visibles = historial ? cerradas : actuales;
+  const cambiarVista = (value: boolean) => { setHistorial(value); setDecision(null); setAbierto(false); };
   return <section aria-label="Solicitudes de acceso" className="space-y-3 rounded-xl border border-purple-700 p-4">
     <h2 className="text-lg font-semibold">{residente ? "Accesos de tus visitas" : "Autorización del residente"}</h2>
     <p className="text-sm text-gray-300">{residente ? "Permite o rechaza el acceso desde aquí. Al confirmar, AXS guardará tu decisión. La entrada la registra caseta." : "El residente decide con su app abierta. Si no responde, no hay autorización."}</p>
     {error && <p role="alert" className="text-amber-200">{error}</p>}
+    {aviso && <p role="status" className="text-emerald-200">{aviso}</p>}
     <button className={button} disabled={busy} onClick={actualizar}>Actualizar solicitudes</button>
+    <div className="flex flex-wrap gap-2" aria-label="Vista de solicitudes">
+      <button type="button" className={button} aria-pressed={!historial} disabled={busy || !!pendiente} onClick={() => cambiarVista(false)}>En curso ({actuales.length})</button>
+      <button type="button" className={button} aria-pressed={historial} disabled={busy || !!pendiente} onClick={() => cambiarVista(true)}>Historial ({cerradas.length})</button>
+    </div>
+    {historial && <p className="text-sm text-gray-300">Solicitudes vencidas, rechazadas y accesos atendidos. Los registros se conservan para consulta.</p>}
     {visibles.slice(0, 15).map(row => {
-      const estado = ["pendiente", "permitida"].includes(row.estado) && now > 0 && !vigente(row) && fresh ? "expirada" : row.estado;
+      const estado = estadoActual(row);
       return <article key={row.solicitud_id} className="space-y-2 rounded-xl border border-gray-700 p-3">
         <p className="font-semibold">{row.nombre_visitante} · {row.casa_unidad}</p>
         <p>{row.proposito}</p>
         <p role="status">{fresh ? mensajes[estado] : "Estado sin comprobar. Actualiza antes de continuar."}</p>
-        {residente && estado === "pendiente" && vigente(row) && <div className="flex flex-wrap gap-2">
+        {!historial && residente && estado === "pendiente" && vigente(row) && <div className="flex flex-wrap gap-2">
           <button className={`${button} text-emerald-200`} disabled={busy} onClick={() => setDecision({ row, valor: "permitida" })}>Permitir entrada</button>
           <button className={`${button} text-red-200`} disabled={busy} onClick={() => setDecision({ row, valor: "rechazada" })}>Rechazar entrada</button>
         </div>}
-        {!residente && estado === "permitida" && vigente(row) && <button className={button} disabled={busy} onClick={() => onRevisar?.(row.visita_id)}>Revisar para confirmar entrada</button>}
+        {!historial && !residente && estado === "permitida" && vigente(row) && <button className={button} disabled={busy} onClick={() => onRevisar?.(row.visita_id)}>Revisar para confirmar entrada</button>}
       </article>;
     })}
-    {fresh && visibles.length === 0 && <p>No hay solicitudes para mostrar.</p>}
+    {fresh && visibles.length === 0 && <p>{historial ? "No hay solicitudes cerradas para mostrar." : "No hay solicitudes en curso."}</p>}
     {decision && <div role="group" aria-label="Confirmar decisión" className="rounded-xl border border-purple-400 p-4 space-y-3">
       <p>¿Confirmas {decision.valor === "permitida" ? "permitir" : "rechazar"} la entrada de <strong>{decision.row.nombre_visitante}</strong> a {decision.row.casa_unidad}?</p>
       <button className={button} disabled={busy || !vigente(decision.row)} onClick={responder}>Confirmar {decision.valor === "permitida" ? "permiso" : "rechazo"}</button>{" "}
       <button className={button} disabled={busy} onClick={() => setDecision(null)}>Volver</button>
     </div>}
-    {!residente && destinoId && !visita?.qr_token && <>
+    {!historial && !residente && destinoId && !visita?.qr_token && (!visita || ["pendiente", "activa"].includes(visita.estado)) && <>
       {!abierto ? <button className={button} disabled={busy} onClick={() => setAbierto(true)}>Solicitar autorización sin QR</button> : <form className="space-y-3" onSubmit={e => { e.preventDefault(); void solicitar(); }}>
         <p>Confirma el nombre completo y el motivo. AXS conserva la vivienda elegida.</p>
         <label className="block">Nombre completo del visitante<input required minLength={3} maxLength={150} className={input} value={nombre} disabled={busy || !!pendiente || !!visita} onChange={e => setNombre(e.target.value)} /></label>
