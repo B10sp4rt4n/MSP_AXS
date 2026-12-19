@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 export default function CameraPhotoCapture({ side, onCapture, onClose }: {
-  side: "frente" | "reverso";
+  side: "frente" | "reverso" | "salida";
   onCapture: (file: File) => void;
   onClose: () => void;
 }) {
@@ -89,7 +89,7 @@ export default function CameraPhotoCapture({ side, onCapture, onClose }: {
     canvas.toBlob(blob => {
       if (!mounted.current) return;
       if (!blob) { setBusy(false); setError("No pudimos capturar la foto. Vuelve a intentar."); return; }
-      onCapture(new File([blob], `identificacion-${side}.jpg`, { type: "image/jpeg" }));
+      onCapture(new File([blob], side === "salida" ? "evidencia-salida.jpg" : `identificacion-${side}.jpg`, { type: "image/jpeg" }));
       onClose();
     }, "image/jpeg", 0.9);
   }
@@ -98,21 +98,21 @@ export default function CameraPhotoCapture({ side, onCapture, onClose }: {
     onCancel={event => { event.preventDefault(); onClose(); }}
     className="fixed inset-0 m-auto max-h-[95dvh] w-[96vw] max-w-3xl overflow-auto rounded-xl border border-gray-600 bg-gray-950 p-4 text-white backdrop:bg-black/80">
     <div className="flex items-center justify-between gap-3">
-      <h2 id={titleId} className="text-lg font-semibold">Cámara · {side === "frente" ? "Frente" : "Reverso"}</h2>
+      <h2 id={titleId} className="text-lg font-semibold">Cámara · {side === "frente" ? "Frente" : side === "reverso" ? "Reverso" : "Salida"}</h2>
       <button type="button" autoFocus onClick={onClose} className="min-h-12 rounded-lg border border-gray-500 px-4">Cerrar cámara</button>
     </div>
-    <p className="mt-3 text-sm text-gray-300">Coloca el {side} de la identificación frente a la cámara, con buena luz y sin reflejos.</p>
+    <p className="mt-3 text-sm text-gray-300">{side === "salida" ? "Encuadra la evidencia de salida y captura la foto con buena luz." : `Coloca el ${side} de la identificación frente a la cámara, con buena luz y sin reflejos.`}</p>
     {cameras.length > 1 && <label className="mt-3 block text-sm">Cámara
       <select value={deviceId || activeDeviceId} disabled={busy} onChange={event => { setReady(false); setError(""); setDeviceId(event.target.value); }}
         className="mt-1 min-h-12 w-full rounded-lg border border-gray-600 bg-gray-800 px-3">
         {cameras.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Cámara ${index + 1}`}</option>)}
       </select>
     </label>}
-    <video ref={video} autoPlay muted playsInline aria-label={`Cámara en vivo del ${side}`} className="mt-3 max-h-[60dvh] w-full rounded-lg bg-black object-contain" />
+    <video ref={video} autoPlay muted playsInline aria-label={side === "salida" ? "Cámara en vivo de la salida" : `Cámara en vivo del ${side}`} className="mt-3 max-h-[60dvh] w-full rounded-lg bg-black object-contain" />
     {error ? <div className="mt-3"><p role="alert" className="text-amber-200">{error}</p>
       <button type="button" onClick={() => { setReady(false); setError(""); setAttempt(value => value + 1); }} className="mt-2 min-h-12 rounded-lg border border-gray-500 px-4">Reintentar cámara</button>
     </div> : !ready && <p role="status" className="mt-3 text-sm text-gray-300">Abriendo cámara…</p>}
     <button type="button" disabled={!ready || busy} onClick={capture} className="mt-4 min-h-12 w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold disabled:opacity-40">{busy ? "Capturando…" : `Capturar ${side}`}</button>
-    <p className="mt-3 text-xs text-gray-400">La foto quedará en la vista previa. Se enviará al guardar ambas fotos de la identificación.</p>
+    <p className="mt-3 text-xs text-gray-400">La foto quedará en la vista previa. {side === "salida" ? "Se enviará al confirmar la salida." : "Se enviará al guardar ambas fotos de la identificación."}</p>
   </dialog>;
 }

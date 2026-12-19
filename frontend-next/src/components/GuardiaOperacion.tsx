@@ -10,6 +10,7 @@ import { visitaEnDestino, nombreDestino } from "@/lib/guardia-destino";
 import type { Reglas } from "@/components/ReglasAcceso";
 import GuardiaQrScanner from "./GuardiaQrScanner";
 import IdentificacionVisita from "@/components/IdentificacionVisita";
+import CameraPhotoCapture from "@/components/CameraPhotoCapture";
 
 import EvidenciaSalida, { VistaFotoSalida } from "./EvidenciaSalida";
 
@@ -28,6 +29,8 @@ export default function GuardiaOperacion({ condominioId, initialMode = null, onB
   const [ficha, setFicha] = useState<Ficha | null>(null);
   const [foto, setFoto] = useState<{ file: File; captura: string } | null>(null);
   const [fotoAbierta, setFotoAbierta] = useState(false);
+  const [camaraSalida, setCamaraSalida] = useState(false);
+  const archivoSalida = useRef<HTMLInputElement>(null);
   const [fotoError, setFotoError] = useState("");
   const [fotoGuardada, setFotoGuardada] = useState(false);
   const [camara, setCamara] = useState(false);
@@ -48,7 +51,7 @@ export default function GuardiaOperacion({ condominioId, initialMode = null, onB
   }, [getToken]);
   const detalle = useCallback(async (id: string) => api.get<Visita>(`/visitas/${encodeURIComponent(id)}?condominio_id=${encodeURIComponent(condominioId)}`, await token(), AbortSignal.timeout(20000)), [condominioId, token]);
   function reset(op?: Operacion) {
-    setFoto(null); setFotoAbierta(false); setFotoError(""); setFotoGuardada(false);
+    setFoto(null); setFotoAbierta(false); setCamaraSalida(false); setFotoError(""); setFotoGuardada(false);
     setAbierto(op !== undefined);
     setDestino(null); setOperacion(op ?? "entrada"); setConsulta(""); setHistorial(false); setRows(null); setFicha(null); setCamara(false); setManual(false);
     setCodigo(""); setError("");  setIncierto(false); setExito(null);
@@ -69,7 +72,7 @@ export default function GuardiaOperacion({ condominioId, initialMode = null, onB
   }
   const revisar = useCallback(async (id: string, qr: string | null = null) => {
     if (lock.current) return;
-    lock.current = true; setBusy(true); setError(""); setFicha(null); setFoto(null); setFotoAbierta(false); setFotoError(""); setFotoGuardada(false);
+    lock.current = true; setBusy(true); setError(""); setFicha(null); setFoto(null); setFotoAbierta(false); setCamaraSalida(false); setFotoError(""); setFotoGuardada(false);
     try {
       const v = await detalle(id);
       if (v.condominio_id !== condominioId) throw new Error("Esta visita no corresponde al condominio seleccionado.");
@@ -88,6 +91,11 @@ export default function GuardiaOperacion({ condominioId, initialMode = null, onB
   }, [revisar]);
   const resultado = ficha && operacion ? evaluarVisita(ficha.visita, operacion, ficha.reglas, ficha.qr) : null;
   const coincidencias = destino && rows ? buscarVisitas(rows.filter(v => visitaEnDestino(v, destino)), consulta, operacion, historial) : [];
+  function seleccionarFotoSalida(file?: File) {
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) { setFotoError("La foto debe pesar como máximo 8 MB."); return; }
+    setFoto({ file, captura: crypto.randomUUID() }); setFotoError(""); setFotoGuardada(false);
+  }
   async function guardarFoto(id: string) {
     if (!foto) return;
     setFotoError("");
@@ -203,15 +211,13 @@ export default function GuardiaOperacion({ condominioId, initialMode = null, onB
           {!ficha.reglas ? <p className="text-sm text-amber-200">No se pudo consultar la opción de foto. Puedes registrar la salida o actualizar la revisión.</p> : ficha.reglas.foto_salida !== "deshabilitada" && <div className="space-y-3 rounded-xl border border-gray-600 p-4">
             <p className="font-semibold">Evidencia de salida (opcional)</p>
             {(fotoAbierta || ficha.reglas.foto_salida === "siempre_visible") ? <>
-              <label className="block">Tomar o seleccionar foto
-                <input key={foto?.captura ?? "empty-photo"} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={busy}
-                  className="block min-h-12 w-full py-3" onChange={e => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    if (file.size > 8 * 1024 * 1024) { setFotoError("La foto debe pesar como máximo 8 MB."); e.target.value = ""; setFoto(null); return; }
-                    setFoto({ file, captura: crypto.randomUUID() }); setFotoError(""); setFotoGuardada(false);
-                  }} />
-              </label>
+              <input ref={archivoSalida} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} hidden aria-label="Archivo de evidencia de salida"
+                onChange={event => { seleccionarFotoSalida(event.target.files?.[0]); event.target.value = ""; }} />
+              <div className="grid gap-2 sm:grid-cols-2">
+                <button type="button" disabled={busy} className={`${button} bg-blue-600 text-white`} onClick={() => setCamaraSalida(true)}>{foto ? "Repetir foto de salida" : "Tomar foto de salida"}</button>
+                <button type="button" disabled={busy} className={button} onClick={() => archivoSalida.current?.click()}>Elegir archivo de salida</button>
+              </div>
+              {camaraSalida && <CameraPhotoCapture side="salida" onCapture={seleccionarFotoSalida} onClose={() => setCamaraSalida(false)} />}
               <p className="text-sm text-gray-300">Se adjuntará al confirmar la salida. Puedes continuar sin fotografía.</p>
             </> : <button disabled={busy} className={button} onClick={() => setFotoAbierta(true)}>Agregar foto</button>}
             {foto && <><VistaFotoSalida file={foto.file} /><button disabled={busy} className={button} onClick={() => { setFoto(null); setFotoError(""); }}>Quitar foto</button></>}
