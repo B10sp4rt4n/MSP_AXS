@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { api, ApiError } from "@/lib/api";
+import CameraPhotoCapture from "@/components/CameraPhotoCapture";
 
 type Evidence = { evidencia_id: string; lado: string; nombre: string; created_at: string };
 type Conservation = { estado: string; vencimiento_en: string; excepcion_hasta: string | null; requiere_atencion: boolean };
@@ -11,7 +12,7 @@ type Result = { evidencias: Evidence[]; estado?: "guardada" | "sin_identificacio
 function PhotoCapture({ side, photo, onSelect }: {
   side: "frente" | "reverso"; photo?: File; onSelect: (file?: File) => void;
 }) {
-  const camera = useRef<HTMLInputElement>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const gallery = useRef<HTMLInputElement>(null);
   const change = (e: React.ChangeEvent<HTMLInputElement>) => {
     onSelect(e.target.files?.[0]); e.target.value = "";
@@ -19,13 +20,13 @@ function PhotoCapture({ side, photo, onSelect }: {
   return <div className="rounded-xl border border-gray-600 bg-gray-900 p-4">
     <h3 className="text-base font-semibold">{side === "frente" ? "1. Frente de la identificación" : "2. Reverso de la identificación"}</h3>
     <p className="mt-1 text-sm text-gray-300">{photo ? "Foto lista. Puedes repetirla antes de guardar." : "Toma una foto o elige una que ya tengas."}</p>
-    <input ref={camera} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden onChange={change} aria-label={`Cámara del ${side}`} />
     <input ref={gallery} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={change} aria-label={`Archivo del ${side}`} />
     <div className="mt-3 grid gap-2 sm:grid-cols-2">
-      <button type="button" onClick={() => camera.current?.click()} className="min-h-12 rounded-lg bg-blue-600 px-3 py-3 font-semibold hover:bg-blue-500">{photo ? `Repetir foto del ${side}` : `Tomar foto del ${side}`}</button>
+      <button type="button" onClick={() => setCameraOpen(true)} className="min-h-12 rounded-lg bg-blue-600 px-3 py-3 font-semibold hover:bg-blue-500">{photo ? `Repetir foto del ${side}` : `Tomar foto del ${side}`}</button>
       <button type="button" onClick={() => gallery.current?.click()} className="min-h-12 rounded-lg border border-gray-500 px-3 py-3 text-sm hover:bg-gray-800">{`Elegir archivo del ${side}`}</button>
     </div>
     {photo && <Preview blob={photo} label={`Vista previa del ${side}`} />}
+    {cameraOpen && <CameraPhotoCapture side={side} onCapture={onSelect} onClose={() => setCameraOpen(false)} />}
   </div>;
 }
 
@@ -259,7 +260,7 @@ function IdentityForm({ visitaId, condominioId, nombreInvitado, getToken }: {
       <SavedIdentityPhotos rows={rows} path={path} query={query} getToken={getToken} onWithdraw={withdraw} />
     </> : ready && <form onSubmit={save} className="space-y-4">
       <h2 className="text-lg font-semibold">Capturar identificación de {nombreInvitado}</h2>
-      <p className="text-sm text-gray-300">Toma el frente, después el reverso y confirma el nombre. En celular se abre la cámara; en computadora puedes elegir archivos. Usa buena luz y evita reflejos.</p>
+      <p className="text-sm text-gray-300">Toma el frente, después el reverso y confirma el nombre. Permite el uso de la cámara cuando lo pida el navegador. También puedes elegir archivos. Usa buena luz y evita reflejos.</p>
       <fieldset disabled={busy} className="space-y-4 disabled:opacity-60">
         <p role="status" className="text-sm font-semibold text-blue-200">{Number(!!photos.frente) + Number(!!photos.reverso)} de 2 fotos listas</p>
         {(["frente", "reverso"] as const).map(side => <PhotoCapture key={side} side={side} photo={photos[side]} onSelect={file => select(side, file)} />)}
