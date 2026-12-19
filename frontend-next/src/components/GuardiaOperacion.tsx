@@ -236,7 +236,7 @@ export default function GuardiaOperacion({ condominioId, initialMode = null, onB
           <p role="status">Elige al visitante que tienes enfrente.</p>
           {coincidencias.slice(0, 8).map(v => <button disabled={busy} key={v.visita_id} className={`${button} w-full text-left`} onClick={() => revisar(v.visita_id)}>
             <span className="block text-lg">{v.nombre_visitante} · {v.casa_unidad}{v.placa ? ` · ${v.placa}` : ""}</span>
-            <span className="block text-sm font-normal">{v.salida_registrada_en ? "Ya salió" : v.entrada_registrada_en ? "Tiene entrada registrada" : "Visita pendiente de entrada"}{v.proposito ? ` · ${v.proposito}` : ""}</span>
+            <span className="block text-sm font-normal">{v.salida_registrada_en ? "Ya salió" : v.estado === "cancelada" ? "Visita cancelada" : v.estado === "completada" ? "Visita finalizada" : v.entrada_registrada_en ? "Tiene entrada registrada" : "Visita pendiente de entrada"}{v.proposito ? ` · ${v.proposito}` : ""}</span>
           </button>)}
           {coincidencias.length > 8 && <p>Hay más coincidencias. Agrega el nombre y la vivienda para precisar la búsqueda.</p>}
           {coincidencias.length === 0 && <p className="text-amber-200">No aparece una visita para esta persona en el destino elegido. Confirma su nombre y consulta al residente o a administración.</p>}

@@ -30,18 +30,19 @@ function bundle(name, parent=path.join(process.cwd(),'entry.js')) {
 (async()=>{
  const react=bundle('react'),dom=bundle('react-dom/client'),component=bundle(path.join(process.cwd(),'src/components/SolicitudesAcceso.tsx'));
  const script=`const mods=[${modules.join(',')}],cache={};function require(id){if(!cache[id]){const m={exports:{}};cache[id]=m;mods[id](require,m,m.exports)}return cache[id].exports}require(${dom}).createRoot(document.getElementById('root')).render(require(${react}).createElement(require(${component}).default,window.props));`;
- const browser=await chromium.launch({headless:true});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined});
  try {
   const page=await browser.newPage({viewport:{width:390,height:844}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
-  async function open(residente,estado='pendiente') {
+  async function open(residente,estado='pendiente',visitaEstado=null) {
    await page.goto('http://127.0.0.1:47894/');
-   await page.evaluate(({residente,estado})=>{
+   await page.evaluate(({residente,estado,visitaEstado})=>{
     window.posts=[];window.offline=false;window.loseCreate=false;window.loseReply=false;
     window.props={condominioId:'a',...(residente?{residente:true}:{destinoId:'home'})};
+    if(visitaEstado)window.props.visita={visita_id:'visit',estado:visitaEstado,qr_token:null,nombre_visitante:'Visita cerrada',tipo_visita:'visita_personal',proposito:'Entrega'};
     window.rows=residente?[{solicitud_id:'test',visita_id:'visit',destino_id:'home',casa_unidad:'101',nombre_visitante:'Ana Pérez',proposito:'Entrega',estado,expira_en:new Date(Date.now()+300000).toISOString(),entrada_registrada:false}]:[];
-   },{residente,estado});
+   },{residente,estado,visitaEstado});
    await page.addScriptTag({content:script});
   }
   await open(false);
@@ -75,9 +76,15 @@ function bundle(name, parent=path.join(process.cwd(),'entry.js')) {
   await open(true);
   await page.getByRole('button',{name:'Rechazar entrada',exact:true}).click();
   await page.getByRole('button',{name:'Confirmar rechazo',exact:true}).click();
+  await page.getByText('Rechazo registrado. La solicitud está en el historial.',{exact:true}).waitFor();
+  await page.getByText('No hay solicitudes en curso.',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Historial (1)',exact:true}).click();
   await page.getByText('El residente rechazó el acceso. No permitas la entrada.',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Permitir entrada',exact:true}).count(),0);
   await open(true,'expirada');
+  await page.getByText('No hay solicitudes en curso.',{exact:true}).waitFor();
+  assert.equal(await page.getByText('Ana Pérez · 101',{exact:true}).count(),0);
+  await page.getByRole('button',{name:'Historial (1)',exact:true}).click();
   await page.getByText('La solicitud venció. No hay permiso vigente para entrar.',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Permitir entrada',exact:true}).count(),0);
   // A completed entry must disappear from the guard inbox on its next poll,
@@ -89,7 +96,10 @@ function bundle(name, parent=path.join(process.cwd(),'entry.js')) {
    await page.getByText('Visita que salió · 101',{exact:true}).waitFor();
    await page.evaluate(estado=>{window.rows[0].estado=estado;window.rows[0].entrada_registrada=true;},estado);
    await page.getByText('Visita que salió · 101',{exact:true}).waitFor({state:'detached',timeout:10000});
-   await page.getByText('No hay solicitudes para mostrar.',{exact:true}).waitFor();
+   await page.getByText('No hay solicitudes en curso.',{exact:true}).waitFor();
+   await page.getByRole('button',{name:'Historial (1)',exact:true}).click();
+   await page.getByText('Entrada registrada en caseta.',{exact:true}).waitFor();
+   assert.equal(await page.getByRole('button',{name:'Revisar para confirmar entrada',exact:true}).count(),0);
    assert.equal(await page.evaluate(()=>window.rows.length),1);
    assert.equal(await page.evaluate(()=>window.posts.length),0);
   }
@@ -98,10 +108,46 @@ function bundle(name, parent=path.join(process.cwd(),'entry.js')) {
   await page.getByText('Entrada registrada en caseta.',{exact:true}).waitFor();
   await page.evaluate(()=>{window.rows[0].salida_registrada=true;});
   await page.getByText('Entrada registrada en caseta.',{exact:true}).waitFor({state:'detached',timeout:10000});
-  await page.getByText('No hay solicitudes para mostrar.',{exact:true}).waitFor();
+  await page.getByText('No hay solicitudes en curso.',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>window.rows.length),1);
   assert.equal(await page.evaluate(()=>window.posts.length),0);
+  await page.getByRole('button',{name:'Historial (1)',exact:true}).click();
+  await page.getByText('Visita finalizada. Entrada y salida registradas.',{exact:true}).waitFor();
+  // Expired retries for one cancelled visit are history, never an open entry.
+  for (const residente of [false,true]) {
+   await open(residente);
+   await page.evaluate(()=>{
+    const base={visita_id:'cancelled',destino_id:'home',casa_unidad:'101',nombre_visitante:'Andres Fernandez',proposito:'Entrega',estado:'expirada',expira_en:new Date(Date.now()-86400000).toISOString(),entrada_registrada:false,salida_registrada:false};
+    window.rows=[{...base,solicitud_id:'old-one'},{...base,solicitud_id:'old-two'},{...base,visita_id:'active',solicitud_id:'active',nombre_visitante:'Nueva visita',estado:'pendiente',expira_en:new Date(Date.now()+300000).toISOString()}];
+   });
+   await page.getByRole('button',{name:'Actualizar solicitudes',exact:true}).click();
+   await page.getByText('Nueva visita · 101',{exact:true}).waitFor();
+   assert.equal(await page.getByText('Andres Fernandez · 101',{exact:true}).count(),0);
+   await page.getByRole('button',{name:'Historial (2)',exact:true}).click();
+   assert.equal(await page.getByText('Andres Fernandez · 101',{exact:true}).count(),2);
+   assert.equal(await page.getByRole('button',{name:'Permitir entrada',exact:true}).count(),0);
+   assert.equal(await page.getByRole('button',{name:'Revisar para confirmar entrada',exact:true}).count(),0);
+   assert.equal(await page.getByRole('button',{name:'Solicitar autorización sin QR',exact:true}).count(),0);
+   await page.getByRole('button',{name:'En curso (1)',exact:true}).click();
+   await page.getByText('Nueva visita · 101',{exact:true}).waitFor();
+   assert.equal(await page.evaluate(()=>window.rows.length),3);
+   assert.equal(await page.evaluate(()=>window.posts.length),0);
+  }
+  // The clock moves a pending request to history even before the next server poll.
+  await open(true);
+  await page.evaluate(()=>window.rows[0].expira_en=new Date(Date.now()+1500).toISOString());
+  await page.getByRole('button',{name:'Actualizar solicitudes',exact:true}).click();
+  await page.getByRole('button',{name:'Permitir entrada',exact:true}).waitFor();
+  await page.getByText('No hay solicitudes en curso.',{exact:true}).waitFor({timeout:10000});
+  await page.getByRole('button',{name:'Historial (1)',exact:true}).click();
+  await page.getByText('La solicitud venció. No hay permiso vigente para entrar.',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>window.posts.length),0);
+  for(const state of ['cancelada','salida_registrada','completada']){
+   await open(false,'pendiente',state);
+   await page.getByText('No hay solicitudes en curso.',{exact:true}).waitFor();
+   assert.equal(await page.getByRole('button',{name:'Solicitar autorización sin QR',exact:true}).count(),0);
+  }
   assert.deepEqual(errors,[]);
-  console.log('PASS remote app: lost create/reply, stable ID/destination, explicit consent, rejection, expiry, no automatic entry');
+  console.log('PASS remote app: lost create/reply, stable ID/destination, explicit consent, rejection, expiry, no automatic entry, expired retry history, closed visits, clock expiry');
  } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
