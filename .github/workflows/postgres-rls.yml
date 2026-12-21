@@ -36,9 +36,40 @@ jobs:
             -c "CREATE ROLE axs_rls_ci LOGIN PASSWORD 'ci-only' NOSUPERUSER NOBYPASSRLS"
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -c "CREATE DATABASE axs_rls_ci OWNER axs_rls_ci"
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE axs_core_app LOGIN PASSWORD 'services-ci-only' NOSUPERUSER NOBYPASSRLS"
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE DATABASE axs_services_ci OWNER axs_rls_ci"
+      - name: Verify services S1 migration, read-only role and external revocations
+        env:
+          AXS_SERVICES_TEST_OWNER_URL: postgresql+psycopg://axs_rls_ci:ci-only@localhost:5432/axs_services_ci
+          AXS_SERVICES_TEST_RUNTIME_URL: postgresql+psycopg://axs_core_app:services-ci-only@localhost:5432/axs_services_ci
+        run: python -m pytest -q --no-cov tests/smoke/test_services_s1_postgres.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend-next/package-lock.json
+      - name: Prepare services browser verification
+        working-directory: frontend-next
+        run: |
+          npm ci
+          npm install --no-save --package-lock=false playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Verify services S2 HTTP flow, column grants and concurrency
+        env:
+          AXS_SERVICES_BROWSER_TEST: "1"
+          AXS_SERVICES_BROWSER_ARTIFACT_DIR: frontend-next/screenshots/services
+          AXS_SERVICES_TEST_OWNER_URL: postgresql+psycopg://axs_rls_ci:ci-only@localhost:5432/axs_services_ci
+          AXS_SERVICES_TEST_RUNTIME_URL: postgresql+psycopg://axs_core_app:services-ci-only@localhost:5432/axs_services_ci
+        run: python -m pytest -q --no-cov tests/smoke/test_services_s2_postgres.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: services-synthetic-ui
+          path: frontend-next/screenshots/services/
       - name: Verify RLS and transaction context
         env:
           AXS_TEST_POSTGRES_URL: postgresql+psycopg://axs_rls_ci:ci-only@localhost:5432/axs_rls_ci
           AXS_RULES_TEST_POSTGRES_URL: postgresql+psycopg://axs_rls_ci:ci-only@localhost:5432/axs_rls_ci
         run: python -m pytest -q --no-cov tests/smoke/test_postgres_rls.py tests/smoke/test_arco_postgres.py tests/smoke/test_tenant_isolation.py tests/smoke/test_event_outbox_postgres.py tests/smoke/test_security_outbox_postgres.py tests/smoke/test_outbox_recovery_postgres.py tests/smoke/test_provider_boundary_postgres.py tests/test_reglas_acceso.py tests/test_solicitudes_acceso.py tests/smoke/test_solicitudes_acceso_postgres.py tests/smoke/test_progressive_identity_postgres.py tests/smoke/test_restore_drill_postgres.py tests/test_recovery_mode.py tests/test_provider_offboarding.py tests/test_provider_contracts.py
-
