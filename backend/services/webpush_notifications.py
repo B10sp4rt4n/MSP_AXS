@@ -141,6 +141,9 @@ def enqueue_movement(db, visita):
             visita_id=visita.visita_id, movimiento=movement, occurred_at=stamp,
             expires_at=stamp + timedelta(minutes=10), status="pending", attempts=0,
             next_attempt_at=now).on_conflict_do_nothing(index_elements=["delivery_id"]))
+    if subscriptions:
+        from backend.services.idle_worker import mark_after_commit
+        mark_after_commit(db, "push")
 
 
 def try_enqueue(db, visita):
@@ -171,7 +174,7 @@ def send(subscription, payload, ttl):
         raise RuntimeError("PushNotAccepted")
 
 
-def deliver_pending(db, tenant, *, now=None, sender=send, limit=10):
+def deliver_pending(db, tenant, *, now=None, sender=send, limit=10, activity=None):
     fixed_now = now
     now = now or datetime.utcnow()
     if not enabled(tenant):
@@ -179,6 +182,8 @@ def deliver_pending(db, tenant, *, now=None, sender=send, limit=10):
     _set_postgres_tenant(db, tenant)
     rows = db.query(WebPushDelivery).filter_by(condominio_id=tenant, status="pending").filter(
         WebPushDelivery.next_attempt_at <= now).order_by(WebPushDelivery.next_attempt_at).limit(limit).with_for_update(skip_locked=True).all()
+    if activity is not None and rows:
+        activity["busy"] = True
     accepted = 0
     for row in rows:
         now = fixed_now or datetime.utcnow()
@@ -241,9 +246,11 @@ def deliver_pending(db, tenant, *, now=None, sender=send, limit=10):
     return accepted
 
 
-def delivery_cycle(core_factory):
+def delivery_cycle(core_factory, activity=None):
     from backend.core.recovery_gate import recovery_allowed
     if not enabled() or not recovery_allowed(core_factory=core_factory):
+        if activity is not None:
+            activity["busy"] = True
         return
     if os.getenv("AXS_RESIDENT_LIVE_HISTORY_ENABLED", "").lower() == "true":
         from backend.services.resident_live_history import enqueue_recent
@@ -255,12 +262,30 @@ def delivery_cycle(core_factory):
     for tenant in pilot_tenants():
         try:
             with core_factory() as db:
-                deliver_pending(db, tenant)
+                if activity is None:
+                    deliver_pending(db, tenant)
+                else:
+                    deliver_pending(db, tenant, activity=activity)
         except Exception as exc:
+            if activity is not None:
+                activity["busy"] = True
             logger.warning("Avisos pendientes de reintento (%s)", type(exc).__name__)
 
 
 async def worker(core_factory):
+    from backend.services.idle_worker import enabled as adaptive_enabled, run_adaptive
+    # The resident pilot reads an independent source. Without an upstream
+    # wakeup, slowing those reads could miss its notification latency/TTL.
+    if adaptive_enabled() and os.getenv("AXS_RESIDENT_LIVE_HISTORY_ENABLED", "").lower() != "true":
+        def cycle():
+            activity = {"busy": False}
+            delivery_cycle(core_factory, activity)
+            return activity["busy"]
+        await run_adaptive("push", cycle, hot_seconds=5, idle_seconds=420)
+        return
+    if adaptive_enabled():
+        logger.info("FinOps push: external live-history cadence preserved")
     while True:
         await asyncio.to_thread(delivery_cycle, core_factory)
         await asyncio.sleep(5)
+
