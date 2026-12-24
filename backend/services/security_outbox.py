@@ -48,17 +48,21 @@ def guardar_intento(request, reason, *, factory=None):
     with (factory or SessionFactory)() as db:
         db.add(SecurityOutbox(event_uid=uid, payload=payload, created_at=now,
                              attempts=0, next_attempt_at=now))
+        from backend.services.idle_worker import mark_after_commit
+        mark_after_commit(db, "audit")
         db.commit()
     return uid
 
 
-def enviar_seguridad(db, event_factory, *, limit=25, now=None, publisher=None):
+def enviar_seguridad(db, event_factory, *, limit=25, now=None, publisher=None, activity=None):
     from backend.services.event_outbox import publicar_evento
     publisher = publisher or publicar_evento
     now = now or datetime.utcnow()
     rows = db.query(SecurityOutbox).filter(SecurityOutbox.delivered_at.is_(None),
         SecurityOutbox.next_attempt_at <= now).order_by(SecurityOutbox.created_at,
         SecurityOutbox.event_uid).limit(limit).with_for_update(skip_locked=True).all()
+    if activity is not None and rows:
+        activity["busy"] = True
     delivered = 0
     for row in rows:
         row.attempts += 1
@@ -78,3 +82,4 @@ def enviar_seguridad(db, event_factory, *, limit=25, now=None, publisher=None):
             logger.warning("Seguridad pendiente de envío: %s (%s)", row.event_uid, row.last_error)
     db.commit()
     return delivered
+
