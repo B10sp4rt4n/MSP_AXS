@@ -38,6 +38,8 @@ def encolar_evento(db, condominio_id, entidad_id, contexto, *, resultado="exito"
     db.add(EventOutbox(event_uid=event_uid, condominio_id=condominio_id,
                       payload=payload, created_at=now, next_attempt_at=now, attempts=0))
     db.flush()
+    from backend.services.idle_worker import mark_after_commit
+    mark_after_commit(db, "audit")
     return event_uid
 
 
@@ -109,7 +111,7 @@ def publicar_evento(db_event, payload):
     db_event.commit()
 
 
-def enviar_pendientes(db, condominio_id, event_factory, *, limit=25, now=None, publisher=publicar_evento):
+def enviar_pendientes(db, condominio_id, event_factory, *, limit=25, now=None, publisher=publicar_evento, activity=None):
     """Cada worker toma filas de un tenant autorizado; SKIP LOCKED evita duplicar trabajo."""
     now = now or datetime.utcnow()
     _set_postgres_tenant(db, condominio_id)
@@ -117,6 +119,8 @@ def enviar_pendientes(db, condominio_id, event_factory, *, limit=25, now=None, p
         EventOutbox.condominio_id == condominio_id, EventOutbox.delivered_at.is_(None),
         EventOutbox.next_attempt_at <= now,
     ).order_by(EventOutbox.created_at, EventOutbox.event_uid).limit(limit).with_for_update(skip_locked=True).all()
+    if activity is not None and rows:
+        activity["busy"] = True
     delivered = 0
     for row in rows:
         row.attempts += 1
@@ -137,9 +141,11 @@ def enviar_pendientes(db, condominio_id, event_factory, *, limit=25, now=None, p
     return delivered
 
 
-def enviar_ciclo(core_factory, event_factory):
+def enviar_ciclo(core_factory, event_factory, activity=None):
     from backend.core.recovery_gate import recovery_allowed
     if not recovery_allowed(core_factory=core_factory):
+        if activity is not None:
+            activity["busy"] = True
         return
     # El worker interno enumera el catálogo; cada acceso a la bandeja usa RLS.
     with core_factory() as db:
@@ -147,24 +153,43 @@ def enviar_ciclo(core_factory, event_factory):
     for tenant_id in tenants:
         try:
             with core_factory() as db:
-                enviar_pendientes(db, tenant_id, event_factory)
+                if activity is None:
+                    enviar_pendientes(db, tenant_id, event_factory)
+                else:
+                    enviar_pendientes(db, tenant_id, event_factory, activity=activity)
         except Exception as exc:
+            if activity is not None:
+                activity["busy"] = True
             logger.warning("No se pudo procesar la bandeja (%s)", type(exc).__name__)
 
     # Cola global deliberadamente fuera de los recorridos por condominio.
     try:
         from backend.services.security_outbox import enviar_seguridad
         with core_factory() as db:
-            enviar_seguridad(db, event_factory)
+            if activity is None:
+                enviar_seguridad(db, event_factory)
+            else:
+                enviar_seguridad(db, event_factory, activity=activity)
     except Exception as exc:
+        if activity is not None:
+            activity["busy"] = True
         logger.warning("No se pudo procesar seguridad (%s)", type(exc).__name__)
 
 
 async def ejecutar_worker(core_factory, event_factory):
+    from backend.services.idle_worker import enabled, run_adaptive
+    if enabled():
+        def cycle():
+            activity = {"busy": False}
+            enviar_ciclo(core_factory, event_factory, activity)
+            return activity["busy"]
+        await run_adaptive("audit", cycle, hot_seconds=15)
+        return
     while True:
         try:
             await asyncio.to_thread(enviar_ciclo, core_factory, event_factory)
         except Exception as exc:
             logger.warning("Worker de auditoría pendiente (%s)", type(exc).__name__)
         await asyncio.sleep(15)
+
 
