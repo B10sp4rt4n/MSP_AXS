@@ -164,3 +164,8 @@ for router in (preregistro_router.router, visitas_router.router, condominios_rou
         if len(route.methods) == 1 and (next(iter(route.methods)), route.path) in ALLOWED:
             resident_routes.routes.append(route)
 app.include_router(resident_routes)
+
+
+# Optional signed post-request hint to the authoritative web worker.
+from backend.services.ecc_demand_runtime import wire_gateway
+wire_gateway(app)

@@ -8,6 +8,7 @@ import logging
 from datetime import datetime, timedelta
 import uuid
 from sqlalchemy import text
+from backend.services.ecc_demand import note_outbox_attempt
 
 from backend.db.core import Condominio, EventOutbox
 from backend.db.event import Event
@@ -39,6 +40,7 @@ def encolar_evento(db, condominio_id, entidad_id, contexto, *, resultado="exito"
     db.add(EventOutbox(event_uid=event_uid, condominio_id=condominio_id,
                       payload=payload, created_at=now, next_attempt_at=now, attempts=0))
     db.flush()
+    note_outbox_attempt()
     return event_uid
 
 
