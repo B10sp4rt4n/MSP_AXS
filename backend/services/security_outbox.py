@@ -4,6 +4,8 @@ import uuid
 from datetime import datetime, timedelta
 
 from starlette.routing import Match
+from sqlalchemy import func
+from backend.services.ecc_demand import note_outbox_attempt
 from backend.db.core import SecurityOutbox
 from backend.db.core.session import SessionLocal_CORE
 from backend.core.event.registry import calcular_hash_evento, hash_session_token
@@ -50,10 +52,11 @@ def guardar_intento(request, reason, *, factory=None):
         db.add(SecurityOutbox(event_uid=uid, payload=payload, created_at=now,
                              attempts=0, next_attempt_at=now))
         db.commit()
+    note_outbox_attempt()
     return uid
 
 
-def enviar_seguridad(db, event_factory, *, limit=25, now=None, publisher=None):
+def enviar_seguridad(db, event_factory, *, limit=25, now=None, publisher=None, observation=None):
     from backend.services.event_outbox import publicar_evento
     publisher = publisher or publicar_evento
     now = now or datetime.utcnow()
@@ -77,5 +80,11 @@ def enviar_seguridad(db, event_factory, *, limit=25, now=None, publisher=None):
             row.last_error = type(exc).__name__
             row.next_attempt_at = now + timedelta(seconds=2 ** min(row.attempts, 8))
             logger.warning("Seguridad pendiente de envío: %s (%s)", row.event_uid, row.last_error)
+    if observation is not None:
+        db.flush()
+        observation.observe(db.query(func.min(SecurityOutbox.next_attempt_at)).filter(
+            SecurityOutbox.delivered_at.is_(None)).scalar())
     db.commit()
+    if observation is not None:
+        observation.delivered += delivered
     return delivered
