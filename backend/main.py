@@ -85,6 +85,20 @@ async def seguridad_denegada(request, exc):
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=exc.headers)
 
 
+async def _run_ecc_audit(core_factory, event_factory):
+    from backend.services.event_outbox import ejecutar_worker
+    try:
+        await app.state.ecc_watchdog.run()
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.critical("ECC watchdog fallback to legacy (%s)", type(exc).__name__)
+    else:
+        logger.critical("ECC watchdog stopped; fallback to legacy")
+    # Preserve delivery even if the new scheduling layer fails unexpectedly.
+    await ejecutar_worker(core_factory, event_factory)
+
+
 @app.on_event("startup")
 async def iniciar_auditoria():
     # Los tests controlan explícitamente el envío y no usan conexiones reales.
@@ -93,7 +107,10 @@ async def iniciar_auditoria():
     from backend.services.event_outbox import ejecutar_worker
     from backend.db.core.session import SessionLocal_CORE
     from backend.db.event.session import SessionLocal_EVENT
-    app.state.audit_worker = asyncio.create_task(ejecutar_worker(SessionLocal_CORE, SessionLocal_EVENT))
+    if getattr(app.state, "ecc_demand_wired", False):
+        app.state.audit_worker = asyncio.create_task(_run_ecc_audit(SessionLocal_CORE, SessionLocal_EVENT))
+    else:
+        app.state.audit_worker = asyncio.create_task(ejecutar_worker(SessionLocal_CORE, SessionLocal_EVENT))
     from backend.services.identificacion_conservacion import worker, schema_enabled
     if schema_enabled():
         app.state.retention_worker = asyncio.create_task(worker(SessionLocal_CORE))
@@ -101,7 +118,8 @@ async def iniciar_auditoria():
     muse_tenants = configured_tenants()
     if muse_tenants:
         app.state.muse_source_worker = asyncio.create_task(run_worker(SessionLocal_CORE, muse_tenants))
-    logger.info("Auditoría durable de visitas y seguridad: worker iniciado")
+    logger.info("Auditoría durable de visitas y seguridad: worker iniciado (ECC=%s)",
+                getattr(app.state, "ecc_demand_wired", False))
 
 
 @app.on_event("shutdown")
@@ -290,3 +308,10 @@ def health_check():
         "version": "3.0.0-aup-gov"
     }
 
+
+
+# Install the demand controller before Starlette builds its middleware stack.
+from backend.services.ecc_demand_runtime import wire_web
+from backend.db.core.session import SessionLocal_CORE as _ecc_core
+from backend.db.event.session import SessionLocal_EVENT as _ecc_event
+app.state.ecc_demand_wired = wire_web(app, _ecc_core, _ecc_event)

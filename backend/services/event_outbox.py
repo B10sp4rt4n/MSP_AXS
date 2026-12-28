@@ -7,7 +7,8 @@ import asyncio
 import logging
 from datetime import datetime, timedelta
 import uuid
-from sqlalchemy import text
+from sqlalchemy import text, func
+from backend.services.ecc_demand import note_outbox_attempt
 
 from backend.db.core import Condominio, EventOutbox
 from backend.db.event import Event
@@ -39,6 +40,7 @@ def encolar_evento(db, condominio_id, entidad_id, contexto, *, resultado="exito"
     db.add(EventOutbox(event_uid=event_uid, condominio_id=condominio_id,
                       payload=payload, created_at=now, next_attempt_at=now, attempts=0))
     db.flush()
+    note_outbox_attempt()
     return event_uid
 
 
@@ -106,7 +108,7 @@ def publicar_evento(db_event, payload):
     db_event.commit()
 
 
-def enviar_pendientes(db, condominio_id, event_factory, *, limit=25, now=None, publisher=publicar_evento):
+def enviar_pendientes(db, condominio_id, event_factory, *, limit=25, now=None, publisher=publicar_evento, observation=None):
     """Cada worker toma filas de un tenant autorizado; SKIP LOCKED evita duplicar trabajo."""
     now = now or datetime.utcnow()
     _set_postgres_tenant(db, condominio_id)
@@ -130,13 +132,21 @@ def enviar_pendientes(db, condominio_id, event_factory, *, limit=25, now=None, p
             row.last_error = type(exc).__name__
             row.next_attempt_at = now + timedelta(seconds=min(300, 2 ** min(row.attempts, 8)))
             logger.warning("Evento pendiente de reintento: %s (%s)", row.event_uid, row.last_error)
+    if observation is not None:
+        db.flush()
+        observation.observe(db.query(func.min(EventOutbox.next_attempt_at)).filter(
+            EventOutbox.condominio_id == condominio_id, EventOutbox.delivered_at.is_(None)).scalar())
     db.commit()
+    if observation is not None:
+        observation.delivered += delivered
     return delivered
 
 
-def enviar_ciclo(core_factory, event_factory):
+def enviar_ciclo(core_factory, event_factory, observation=None):
     from backend.core.recovery_gate import recovery_allowed
     if not recovery_allowed(core_factory=core_factory):
+        if observation is not None:
+            observation.degraded = True
         return
     # El worker interno enumera el catálogo; cada acceso a la bandeja usa RLS.
     with core_factory() as db:
@@ -144,16 +154,26 @@ def enviar_ciclo(core_factory, event_factory):
     for tenant_id in tenants:
         try:
             with core_factory() as db:
-                enviar_pendientes(db, tenant_id, event_factory)
+                if observation is None:
+                    enviar_pendientes(db, tenant_id, event_factory)
+                else:
+                    enviar_pendientes(db, tenant_id, event_factory, observation=observation)
         except Exception as exc:
+            if observation is not None:
+                observation.degraded = True
             logger.warning("No se pudo procesar la bandeja (%s)", type(exc).__name__)
 
     # Cola global deliberadamente fuera de los recorridos por condominio.
     try:
         from backend.services.security_outbox import enviar_seguridad
         with core_factory() as db:
-            enviar_seguridad(db, event_factory)
+            if observation is None:
+                enviar_seguridad(db, event_factory)
+            else:
+                enviar_seguridad(db, event_factory, observation=observation)
     except Exception as exc:
+        if observation is not None:
+            observation.degraded = True
         logger.warning("No se pudo procesar seguridad (%s)", type(exc).__name__)
 
 
